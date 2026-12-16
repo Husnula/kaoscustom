@@ -40,10 +40,14 @@ export default function AdminPesanan() {
             ))}
             <div className="font-black text-brand">{rupiah(o.total)} <span className="text-sm font-bold text-slate-500">({o.paymentStatus})</span></div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <select className="input !w-auto" value={o.status} onChange={(e) => { updateOrder(o.id, { status: e.target.value as OrderStatus }); toast(`Status ${o.number} menjadi ${e.target.value}.`); }}>
+              <select className="input !w-auto" value={o.status} onChange={async (e) => {
+                const next = e.target.value as OrderStatus;
+                const ok = await updateOrder(o.id, { status: next });
+                if (ok) toast(`Status ${o.number} menjadi ${next}.`);
+              }}>
                 {STATUSES.map((s) => <option key={s}>{s}</option>)}
               </select>
-              <select className="input !w-auto" value={o.paymentStatus} onChange={(e) => updateOrder(o.id, { paymentStatus: e.target.value as Order["paymentStatus"] })}>
+              <select className="input !w-auto" value={o.paymentStatus} onChange={(e) => { void updateOrder(o.id, { paymentStatus: e.target.value as Order["paymentStatus"] }); }}>
                 <option>Belum Bayar</option><option>DP</option><option>Lunas</option>
               </select>
               <button className="btn-ghost" onClick={() => toast("File siap cetak depan dan belakang diunduh (simulasi demo).")}>File siap cetak</button>

@@ -2,7 +2,9 @@
 
 Panduan menyiapkan backend Supabase (Postgres + Auth + Storage + Realtime +
 RLS) untuk toko custom pakaian. Skema ada di
-[`supabase/migrations/202612160001_init.sql`](../supabase/migrations/202612160001_init.sql)
+[`supabase/migrations/202612160001_init.sql`](../supabase/migrations/202612160001_init.sql),
+penyempurnaan untuk aplikasi di
+[`202612160002_app_sync.sql`](../supabase/migrations/202612160002_app_sync.sql),
 dan data awal di [`supabase/seed.sql`](../supabase/seed.sql).
 
 ## 1. Buat project Supabase
@@ -21,7 +23,11 @@ dan data awal di [`supabase/seed.sql`](../supabase/seed.sql).
    Ini membuat semua tabel, fungsi (`is_admin()`, `next_invoice_number()`),
    trigger, policy RLS, bucket Storage + policy-nya, dan mengaktifkan
    Realtime untuk `orders` & `invoices`.
-3. Query baru → salin isi `supabase/seed.sql` → **Run**.
+3. Query baru → salin isi `supabase/migrations/202612160002_app_sync.sql` → **Run**.
+   Ini menambah kolom snapshot `payload` di keranjang/pesanan, fungsi
+   `place_order()` (checkout tamu dan walk-in dalam satu transaksi), dan
+   fungsi `voucher_lookup()` (validasi kode voucher tanpa membuka daftar voucher).
+4. Query baru → salin isi `supabase/seed.sql` → **Run**.
    Seed idempoten (aman diulang): 5 produk, 12 warna preset, stok awal
    semua kombinasi produk×warna×ukuran, 6 template, pengaturan toko +
    pricing + tier diskon, 2 voucher contoh.
@@ -100,11 +106,39 @@ NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
 
-### Vercel
+### Cloudflare Pages
 
-**Project → Settings → Environment Variables**: tambahkan dua variabel yang
-sama untuk environment Production (dan Preview bila memakai project Supabase
-terpisah untuk dev). Redeploy setelah mengubah env.
+**Settings → Environment variables** (scope Production dan Preview): tambahkan
+dua variabel yang sama. `NEXT_PUBLIC_*` dibaca saat build, jadi deploy ulang
+setelah mengubahnya. Detail: [`DEPLOY_CLOUDFLARE.md`](DEPLOY_CLOUDFLARE.md).
+
+## 6b. Data apa yang disimpan di Supabase
+
+Aplikasi ini static export, jadi semua akses data lewat publishable key + RLS.
+
+| Data aplikasi | Tabel | Siapa yang bisa baca/tulis |
+|---|---|---|
+| Katalog produk | `products` | publik baca yang aktif, admin tulis |
+| Warna preset | `product_colors` | publik baca, admin tulis |
+| Stok per produk × warna × ukuran | `inventory` | publik baca, admin tulis |
+| Pengaturan toko, harga, tier diskon | `store_settings` (id = 1) | publik baca, admin tulis |
+| Voucher | `vouchers` | admin kelola; kode divalidasi lewat `voucher_lookup()` |
+| Keranjang | `carts` + `cart_items` | pemilik akun; tamu memakai keranjang di perangkatnya |
+| Pesanan + item + faktur | `orders` + `order_items` + `invoices` | pemilik pesanan atau admin; tamu menulis lewat `place_order()` |
+
+Catatan penting:
+
+- **Checkout tanpa akun tetap bisa.** Tamu menulis lewat fungsi
+  `place_order()` yang berjalan sebagai pemilik fungsi (`SECURITY DEFINER`),
+  sehingga baris pesanan tamu tidak bisa dibaca publik, tetapi panel admin
+  bisa melihatnya. Pesanan tamu yang dibuat dari perangkat itu juga disalin ke
+  penyimpanan perangkat agar tamu bisa membuka fakturnya lagi.
+- **Template desain** masih tersimpan di perangkat (belum dipindah), karena
+  aplikasi memakai ikon emoji + teks yang belum dipetakan ke tabel `templates`.
+- **Harga dikirim dari browser** dan disimpan sebagai angka yang disetujui
+  pembeli. Diskon voucher dihitung ulang di server, tetapi harga satuan belum
+  dihitung ulang. Kalau nanti butuh validasi harga penuh, jalankan aplikasi di
+  Cloudflare Workers + OpenNext dan hitung harga di server.
 
 ## 7. Keamanan kunci — baca ini
 
@@ -130,6 +164,8 @@ select garment_type, nama, harga_dasar from public.products order by urutan;
 select count(*) from public.product_colors;   -- 12
 select count(*) from public.inventory;        -- 300 (5 produk x 12 warna x 5 ukuran)
 select nama_toko, pricing, discount_tiers from public.store_settings;
+select public.voucher_lookup('HEMAT10');      -- jsonb voucher, null bila tidak aktif
+select proname from pg_proc where proname in ('place_order', 'voucher_lookup');
 select public.next_invoice_number();          -- contoh: INV/202612/0001 (memakai 1 nomor!)
 ```
 

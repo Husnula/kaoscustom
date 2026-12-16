@@ -15,7 +15,7 @@ export default function AdminDashboard() {
   return (
     <div>
       <h1 className="text-3xl font-black">Dashboard</h1>
-      <p className="text-slate-500">{demoMode ? "Mode demo: data seed lokal." : "Data terhubung Supabase."}</p>
+      <p className="text-slate-500">{demoMode ? "Mode demo: data seed lokal." : "Terhubung Supabase. Semua pesanan pembeli tampil di sini."}</p>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card"><b className="block text-2xl">{state.orders.length}</b><span className="text-sm text-slate-500">Total pesanan</span></div>
         <div className="card"><b className="block text-2xl">{needAction.length}</b><span className="text-sm text-slate-500">Menunggu pembayaran</span></div>
@@ -35,8 +35,8 @@ export default function AdminDashboard() {
         </div>
         <div className="card">
           <h2 className="mb-3 font-black">Produk terlaris (pcs)</h2>
-          {top.map(([name, qty]) => (
-            <div key={name} className="mb-3">
+          {!top.length && <p className="text-slate-500">Belum ada pesanan untuk dihitung.</p>}
+          {top.map(([name, qty]) => (            <div key={name} className="mb-3">
               <div className="flex justify-between text-sm"><span>{name}</span><b>{qty}</b></div>
               <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-200">
                 <div className="h-full rounded-full bg-brand" style={{ width: `${(qty / max) * 100}%` }} />

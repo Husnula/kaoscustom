@@ -10,11 +10,16 @@ import type { Order } from "@/lib/types";
 const STEPS = ["Menunggu Pembayaran", "Dibayar", "Diproduksi", "Dikirim", "Selesai"];
 
 export default function Pesanan() {
-  const { state } = useStore();
+  const { state, session } = useStore();
   const [selected, setSelected] = useState<Order | null>(null);
   return (
     <BuyerChrome>
       <h1 className="text-3xl font-black tracking-tight">Pesanan Saya</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        {session
+          ? "Semua pesanan yang tercatat di akunmu, dari perangkat mana pun."
+          : "Pesanan yang dibuat tanpa masuk akun hanya tersimpan di perangkat ini. Masuk dengan akun supaya riwayat pesanan tersimpan di server."}
+      </p>
       <div className="mt-4 grid gap-3">
         {state.orders.map((o) => {
           const step = STEPS.indexOf(o.status);

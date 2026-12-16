@@ -23,11 +23,17 @@ export function calcItemPrice(
   return { base: product.basePrice, printFront, printBack, unit, qty, subtotal, discount, discountPercent, total: subtotal - discount };
 }
 
+/** Diskon tier yang sudah melekat di total tiap item (selisih harga normal dan bayar).
+ *  Dipakai sebagai informasi di tabel pesanan; tidak mengurangi total lagi. */
+export function tierDiscountOf(items: CartItem[], settings: Settings): number {
+  return Math.max(0, items.reduce((a, i) => a + (i.unitPrice * i.qty + settings.xxlFee * (i.sizeMatrix.XXL || 0) - i.total), 0));
+}
+
 export function cartTotals(items: CartItem[], settings: Settings, voucherPercent = 0) {
   const subtotal = items.reduce((a, i) => a + i.total, 0);
   const voucherDiscount = Math.round((subtotal * voucherPercent) / 100);
   const shipping = items.length ? settings.shipping : 0;
-  return { subtotal, voucherDiscount, shipping, total: subtotal - voucherDiscount + shipping };
+  return { subtotal, voucherDiscount, shipping, tierDiscount: tierDiscountOf(items, settings), total: subtotal - voucherDiscount + shipping };
 }
 
 export function layerSummary(item: CartItem): string {

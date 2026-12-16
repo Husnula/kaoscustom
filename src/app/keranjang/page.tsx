@@ -1,33 +1,78 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import BuyerChrome from "@/components/BuyerChrome";
 import { useStore } from "@/lib/store";
+import { errorText } from "@/lib/db";
 import { cartTotals, layerSummary, rupiah, sizeSummary } from "@/lib/pricing";
 import { GARMENT_LABEL } from "@/lib/types";
 
 export default function Keranjang() {
-  const { state, removeCart, clearCart, createOrder, toast } = useStore();
+  const { state, removeCart, clearCart, createOrder, lookupVoucher, toast } = useStore();
   const router = useRouter();
   const [form, setForm] = useState({ name: "", wa: "", address: "" });
   const [voucher, setVoucher] = useState("");
+  const [found, setFound] = useState<{ code: string; percent: number; minSpend: number } | null>(null);
+  const [voucherNote, setVoucherNote] = useState("");
   const [agree, setAgree] = useState(false);
-  const found = state.vouchers.find((v) => v.active && v.code.toUpperCase() === voucher.trim().toUpperCase());
-  const totals = cartTotals(state.cart, state.settings, found?.percent ?? 0);
+  const [submitting, setSubmitting] = useState(false);
+  const baseTotals = cartTotals(state.cart, state.settings, 0);
+  const belowMin = Boolean(found && baseTotals.subtotal < found.minSpend);
+  const appliedVoucher = found && !belowMin ? found : null;
+  const totals = cartTotals(state.cart, state.settings, appliedVoucher?.percent ?? 0);
 
-  const checkout = () => {
+  // Voucher dicek ke server: kode yang tampil di layar sama dengan yang dipakai saat simpan.
+  useEffect(() => {
+    const code = voucher.trim();
+    if (!code) {
+      setFound(null);
+      setVoucherNote("");
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const result = await lookupVoucher(code);
+        if (!active) return;
+        if (!result) {
+          setFound(null);
+          setVoucherNote("Kode voucher tidak aktif atau tidak ditemukan.");
+          return;
+        }
+        if (!result.percent) {
+          setFound(null);
+          setVoucherNote(`Voucher ${result.code} berupa potongan nominal. Hubungi admin untuk memakainya.`);
+          return;
+        }
+        setFound({ code: result.code, percent: result.percent, minSpend: result.minSpend });
+        setVoucherNote(`Voucher ${result.code} aktif, potongan ${result.percent}%.`);
+      })();
+    }, 350);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [voucher, lookupVoucher]);
+
+  const checkout = async () => {
+    if (submitting) return;
     if (!state.cart.length) return toast("Keranjang masih kosong.");
     if (!form.name.trim() || !form.wa.trim()) return toast("Nama dan nomor WhatsApp wajib diisi.");
     if (!agree) return toast("Centang pernyataan izin desain sebelum memesan.");
-    const order = createOrder({
-      buyerName: form.name, wa: form.wa, address: form.address || "-",
-      source: "online", items: state.cart,
-      discount: totals.voucherDiscount, shipping: totals.shipping,
-    });
-    clearCart();
-    toast(`Pesanan ${order.number} dibuat. Faktur ${order.invoiceNumber}.`);
-    router.push("/pesanan");
+    setSubmitting(true);
+    try {
+      const order = await createOrder({
+        buyerName: form.name, wa: form.wa, address: form.address || "-",
+        source: "online", items: state.cart,
+        discount: totals.voucherDiscount, shipping: totals.shipping,
+        voucher: appliedVoucher?.code ?? null,
+      });
+      clearCart();
+      toast(`Pesanan ${order.number} dibuat. Faktur ${order.invoiceNumber}.`);
+      router.push("/pesanan");
+    } catch (e) {
+      toast(`Pesanan gagal dibuat: ${errorText(e)}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -69,9 +114,11 @@ export default function Keranjang() {
           <textarea id="alamat" className="input" rows={2} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
           <label htmlFor="voucher" className="label">Kode voucher</label>
           <input id="voucher" className="input uppercase" value={voucher} onChange={(e) => setVoucher(e.target.value)} placeholder="HEMAT5" />
-          {voucher && (
-            <p className={`mt-1 text-sm ${found ? "text-brand" : "text-red-700"}`}>
-              {found ? `Voucher ${found.code} aktif, potongan ${found.percent}%.` : "Kode voucher tidak ditemukan."}
+          {voucher.trim() && (
+            <p className={`mt-1 text-sm ${appliedVoucher ? "text-brand" : "text-red-700"}`}>
+              {belowMin && found
+                ? `Voucher ${found.code} berlaku untuk belanja minimal ${rupiah(found.minSpend)}.`
+                : voucherNote || "Memeriksa kode voucher."}
             </p>
           )}
           <label className="mt-4 flex items-start gap-2 font-semibold">
@@ -84,7 +131,9 @@ export default function Keranjang() {
             <div className="flex justify-between"><span>Ongkir</span><b>{rupiah(totals.shipping)}</b></div>
             <div className="flex justify-between border-t border-slate-200 pt-2 text-lg"><span>Total bayar</span><b>{rupiah(totals.total)}</b></div>
           </div>
-          <button className="btn-primary mt-4 w-full" onClick={checkout}>Buat Pesanan</button>
+          <button className="btn-primary mt-4 w-full" disabled={submitting} onClick={checkout}>
+            {submitting ? "Menyimpan pesanan" : "Buat Pesanan"}
+          </button>
           <p className="mt-2 text-sm text-slate-600">Instruksi pembayaran dikirim admin lewat WhatsApp setelah pesanan dibuat.</p>
         </div>
       )}

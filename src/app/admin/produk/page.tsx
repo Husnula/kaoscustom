@@ -8,13 +8,12 @@ import { GARMENT_LABEL, uid } from "@/lib/types";
 const blank = (): Product => ({ id: uid(), name: "", garment: "kaos_pendek", material: "", description: "", basePrice: 65000, active: true });
 
 export default function AdminProduk() {
-  const { state, set, toast } = useStore();
+  const { state, saveProduct, toggleProduct, deleteProduct, toast } = useStore();
   const [form, setForm] = useState<Product | null>(null);
-  const save = () => {
+  const save = async () => {
     if (!form || !form.name.trim()) return toast("Nama produk wajib diisi");
-    const exists = state.products.some((p) => p.id === form.id);
-    set({ products: exists ? state.products.map((p) => (p.id === form.id ? form : p)) : [...state.products, form] });
-    setForm(null); toast(exists ? "Produk diperbarui dan langsung tampil di katalog." : "Produk ditambah dan langsung tampil di katalog.");
+    const ok = await saveProduct(form);
+    if (ok) setForm(null);
   };
   return (
     <div>
@@ -40,7 +39,7 @@ export default function AdminProduk() {
             <input type="checkbox" className="h-5 w-5" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} /> Aktif di katalog
           </label>
           <div className="mt-4 flex gap-2">
-            <button className="btn-primary" onClick={save}>Simpan</button>
+            <button className="btn-primary" onClick={() => { void save(); }}>Simpan</button>
             <button className="btn-ghost" onClick={() => setForm(null)}>Batal</button>
           </div>
         </div>
@@ -57,10 +56,10 @@ export default function AdminProduk() {
             </div>
             <span className="badge">{p.active ? "Aktif" : "Nonaktif"}</span>
             <button className="btn-ghost" onClick={() => setForm({ ...p })}>Edit</button>
-            <button className="btn-ghost" onClick={() => set({ products: state.products.map((x) => x.id === p.id ? { ...x, active: !x.active } : x) })}>
+            <button className="btn-ghost" onClick={() => { void toggleProduct(p); }}>
               {p.active ? "Nonaktifkan" : "Aktifkan"}
             </button>
-            <button className="btn-ghost !text-red-600" onClick={() => { set({ products: state.products.filter((x) => x.id !== p.id) }); toast("Produk dihapus"); }}>Hapus</button>
+            <button className="btn-ghost !text-red-600" onClick={() => { void deleteProduct(p.id); }}>Hapus</button>
           </div>
         ))}
       </div>

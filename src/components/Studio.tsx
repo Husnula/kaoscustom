@@ -1,8 +1,9 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import GarmentPreview from "./GarmentPreview";
 import { useStore } from "@/lib/store";
+import { errorText } from "@/lib/db";
 import { calcItemPrice, rupiah } from "@/lib/pricing";
 import type { CartItem, DesignLayer, GarmentType, Preset, Size } from "@/lib/types";
 import { GARMENT_LABEL, PRESETS, SIZES, SIZE_GUIDE, uid } from "@/lib/types";
@@ -30,6 +31,15 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const [walkin, setWalkin] = useState({ name: "", wa: "" });
   const [present, setPresent] = useState(false);
   const [adminItems, setAdminItems] = useState<CartItem[]>([]);
+  const [placingWalkin, setPlacingWalkin] = useState(false);
+
+  // Produk dari Supabase dimuat setelah render pertama. Pastikan pilihan produk
+  // tetap menunjuk produk yang ada.
+  useEffect(() => {
+    if (activeProducts.length && !activeProducts.some((p) => p.id === productId)) {
+      setProductId(activeProducts[0].id);
+    }
+  }, [activeProducts, productId]);
 
   const price = useMemo(
     () => (product ? calcItemPrice(product, layers, sizeMatrix, state.settings) : null),
@@ -263,19 +273,27 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                 onClick={() => { setAdminItems([...adminItems, buildItem()]); toast(`Item ditambah (${adminItems.length + 1} item untuk pelanggan ini)`); }}>
                 + Tambah Item untuk Pelanggan Ini ({adminItems.length})
               </button>
-              <button className="btn-primary w-full" disabled={price.qty === 0 && adminItems.length === 0}
-                onClick={() => {
+              <button className="btn-primary w-full" disabled={placingWalkin || (price.qty === 0 && adminItems.length === 0)}
+                onClick={async () => {
+                  if (placingWalkin) return;
                   if (!walkin.name.trim()) { toast("Isi nama pelanggan dulu"); return; }
                   const items = adminItems.length ? adminItems : [buildItem()];
-                  const order = createOrder({
-                    buyerName: walkin.name, wa: walkin.wa, address: "Ambil di toko",
-                    source: "admin_toko", items, shipping: 0, paymentStatus: "Lunas",
-                  });
-                  setAdminItems([]);
-                  toast(`Pesanan ${order.number} dibuat. Faktur ${order.invoiceNumber}.`);
-                  router.push("/admin/faktur");
+                  setPlacingWalkin(true);
+                  try {
+                    const order = await createOrder({
+                      buyerName: walkin.name, wa: walkin.wa, address: "Ambil di toko",
+                      source: "admin_toko", items, shipping: 0, paymentStatus: "Lunas",
+                    });
+                    setAdminItems([]);
+                    toast(`Pesanan ${order.number} dibuat. Faktur ${order.invoiceNumber}.`);
+                    router.push("/admin/faktur");
+                  } catch (e) {
+                    toast(`Pesanan gagal dibuat: ${errorText(e)}`);
+                  } finally {
+                    setPlacingWalkin(false);
+                  }
                 }}>
-                Buat Pesanan & Faktur (Pesan lewat Admin)
+                {placingWalkin ? "Menyimpan pesanan" : "Buat Pesanan & Faktur (Pesan lewat Admin)"}
               </button>
             </div>
           )}

@@ -30,7 +30,11 @@ export interface Settings {
   tier1Qty: number; tier1Percent: number; tier2Qty: number; tier2Percent: number;
   waTemplate: string; returnPolicy: string;
 }
-export interface Voucher { id: string; code: string; percent: number; active: boolean; }
+export interface Voucher {
+  id: string; code: string; percent: number; active: boolean;
+  /** Potongan nominal (Rp) untuk voucher jenis "nominal". Kosong untuk voucher persen. */
+  nominal?: number;
+}
 
 export const GARMENT_LABEL: Record<GarmentType, string> = {
   kaos_pendek: "Kaos Lengan Pendek",

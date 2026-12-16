@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Invoice from "@/components/Invoice";
 import { useStore } from "@/lib/store";
 import { rupiah } from "@/lib/pricing";
@@ -7,7 +7,13 @@ import type { Order } from "@/lib/types";
 
 export default function AdminFaktur() {
   const { state, updateOrder } = useStore();
-  const [selected, setSelected] = useState<Order | null>(state.orders[0] ?? null);
+  const [selected, setSelected] = useState<Order | null>(null);
+
+  // Pesanan dari Supabase datang setelah render pertama; jaga pilihan tetap valid.
+  useEffect(() => {
+    setSelected((current) => state.orders.find((o) => o.id === current?.id) ?? state.orders[0] ?? null);
+  }, [state.orders]);
+
   return (
     <div>
       <h1 className="text-3xl font-black">Faktur & Pembayaran</h1>
@@ -30,9 +36,9 @@ export default function AdminFaktur() {
                 <span className="font-bold">Status bayar:</span>
                 <select className="input !w-auto" value={selected.paymentStatus}
                   onChange={(e) => {
-                    const v = e.target.value as Order["paymentStatus"];
-                    updateOrder(selected.id, { paymentStatus: v, status: v === "Lunas" && selected.status === "Menunggu Pembayaran" ? "Dibayar" : selected.status });
-                    setSelected({ ...selected, paymentStatus: v });
+                    const value = e.target.value as Order["paymentStatus"];
+                    const nextStatus = value === "Lunas" && selected.status === "Menunggu Pembayaran" ? "Dibayar" : null;
+                    void updateOrder(selected.id, nextStatus ? { paymentStatus: value, status: nextStatus } : { paymentStatus: value });
                   }}>
                   <option>Belum Bayar</option><option>DP</option><option>Lunas</option>
                 </select>

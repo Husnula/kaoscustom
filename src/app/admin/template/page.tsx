@@ -10,7 +10,7 @@ export default function AdminTemplate() {
     if (!form || !form.name.trim()) return toast("Nama template wajib diisi");
     const exists = state.templates.some((t) => t.id === form.id);
     set({ templates: exists ? state.templates.map((t) => (t.id === form.id ? form : t)) : [...state.templates, form] });
-    setForm(null); toast("Template tersimpan dan muncul di Studio.");
+    setForm(null); toast("Template tersimpan di perangkat ini dan muncul di Studio.");
   };
   return (
     <div>
@@ -31,6 +31,9 @@ export default function AdminTemplate() {
           </div>
         </div>
       )}
+      <div className="mt-4 rounded-2xl bg-slate-50 p-3 text-sm text-slate-600">
+        Template desain masih tersimpan di perangkat ini, belum di Supabase. Kalau ingin dipakai bersama di semua perangkat, bilang saja untuk dipindah berikutnya.
+      </div>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-3">
         {state.templates.map((t) => (
           <div key={t.id} className="card text-center">

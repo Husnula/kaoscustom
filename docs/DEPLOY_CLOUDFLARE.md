@@ -3,8 +3,10 @@
 Aplikasi ini di-deploy sebagai **static export**. Tidak ada server Node, tidak ada
 adapter Next.js, dan tidak butuh Workers. Data hidup di dua tempat:
 
-- **Browser** (localStorage): keranjang, pesanan, pengaturan toko, warna, voucher, stok.
-- **Supabase** (langsung dari browser, dilindungi RLS): katalog `products` dan auth.
+- **Supabase** (langsung dari browser, dilindungi RLS): katalog, warna, stok,
+  pengaturan toko, voucher, keranjang akun, pesanan, dan faktur.
+- **Browser** (localStorage): keranjang tamu, salinan pesanan dari perangkat
+  ini, dan template desain.
 
 Karena tidak ada server, semua `NEXT_PUBLIC_*` ditanam saat build. Kalau env var
 Supabase kosong, aplikasi tetap jalan dalam mode demo (data seed lokal).
@@ -100,19 +102,28 @@ ilustrasi SVG yang mengikuti warna dan desain.
 
 Karena browser memanggil Supabase langsung:
 
-1. Jalankan `supabase/migrations/202612160001_init.sql` lalu `supabase/seed.sql`.
+1. Jalankan `supabase/migrations/202612160001_init.sql`, lalu
+   `202612160002_app_sync.sql`, lalu `supabase/seed.sql`.
 2. Pastikan RLS aktif di semua tabel. Publishable key hanya boleh melakukan apa
    yang diizinkan policy.
-3. Di Supabase → **Authentication → URL Configuration**, isi **Site URL** dengan
+3. Buat akun admin: daftar lewat `/login`, lalu jalankan di SQL Editor:
+
+```sql
+update public.profiles set role = 'admin'
+where email = 'email-admin@contoh.id';
+```
+
+4. Di Supabase → **Authentication → URL Configuration**, isi **Site URL** dengan
    domain Pages (`https://<project>.pages.dev`) dan tambahkan ke **Redirect URLs**,
    supaya magic link tidak diarahkan ke localhost.
 
-Yang perlu dipahami: katalog `products` dibaca dari Supabase, tetapi **pesanan,
-pengaturan, voucher, dan warna masih per-browser** (localStorage). Artinya
-dashboard admin di domain publik hanya melihat data browser yang membukanya,
-bukan data semua pembeli. Kalau butuh panel admin yang benar-benar melihat semua
-pesanan, pesanan harus dipindah ke tabel Supabase. Itu pekerjaan terpisah dari
-deploy.
+Yang disimpan di Supabase: katalog, warna, stok, pengaturan toko, voucher,
+keranjang akun, pesanan, item pesanan, dan faktur. Panel admin di domain publik
+melihat semua pesanan pembeli karena membaca tabel `orders` dengan sesi admin.
+
+Dua hal yang tetap lokal: keranjang tamu (belum masuk akun) dan template desain.
+Detail pemetaan ada di
+[`SUPABASE_SETUP.md`](SUPABASE_SETUP.md#6b-data-apa-yang-disimpan-di-supabase).
 
 ## 7. Domain sendiri
 
@@ -125,7 +136,9 @@ instruksi DNS. HTTPS otomatis. Setelah domain aktif, perbarui **Site URL** dan
 - [ ] `npm run typecheck` dan `npm run build` lolos di lokal.
 - [ ] `npm run preview` lalu buka `/`, `/katalog`, `/studio`, `/keranjang`, `/pesanan`, `/admin`: semua 200.
 - [ ] Preview 3D muncul (bukan fallback) di `/studio`.
-- [ ] Env Supabase terisi; `/admin` tidak menampilkan "Mode demo" bila katalog ingin dari Supabase.
+- [ ] Migrasi `202612160002_app_sync.sql` sudah dijalankan (cek `select proname from pg_proc where proname = 'place_order';`).
+- [ ] Akun admin sudah punya `role = 'admin'`, dan `/admin` terbuka setelah masuk.
+- [ ] Checkout tamu menghasilkan baris baru di `orders` dan `invoices`.
 - [ ] RLS Supabase aktif dan Site URL sudah domain Pages.
 - [ ] Cek `/login` magic link mengarah ke domain Pages.
 - [ ] Buka dari HP: nav bawah, studio, dan faktur thermal tetap rapi.

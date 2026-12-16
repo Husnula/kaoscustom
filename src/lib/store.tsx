@@ -1,9 +1,12 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { CartItem, ColorPreset, DesignTemplate, Order, Product, Settings, Voucher } from "./types";
+import type { Session } from "@supabase/supabase-js";
+import type { CartItem, ColorPreset, DesignTemplate, Order, Product, Settings, Size, Voucher } from "./types";
 import { uid } from "./types";
 import { seedColors, seedOrders, seedProducts, seedSettings, seedTemplates, seedVouchers } from "./seed";
 import { getSupabase, supabaseConfigured } from "./supabase";
+import { tierDiscountOf } from "./pricing";
+import * as db from "./db";
 
 export interface StoreState {
   products: Product[]; colors: ColorPreset[]; templates: DesignTemplate[];
@@ -11,108 +14,536 @@ export interface StoreState {
   stock: Record<string, number>; // key: productId|colorName|size
   invoiceSeq: number; orderSeq: number;
 }
+
 const initial: StoreState = {
   products: seedProducts, colors: seedColors, templates: seedTemplates,
   settings: seedSettings, vouchers: seedVouchers, cart: [], orders: seedOrders,
   stock: {}, invoiceSeq: 3, orderSeq: 123,
 };
-const KEY = "kaoscustom-store-v1";
+
+/** Data yang tetap disimpan di perangkat ini:
+ *  - keranjang tamu (belum masuk akun)
+ *  - salinan pesanan yang dibuat dari perangkat ini, supaya tamu tetap bisa
+ *    melihat pesanannya tanpa akun (tabel orders tidak bisa dibaca publik). */
+const CART_KEY = "kaoscustom-cart-v2";
+const ORDERS_KEY = "kaoscustom-orders-v2";
+/** Template desain belum dipindah ke Supabase, jadi disimpan di perangkat ini. */
+const TEMPLATES_KEY = "kaoscustom-templates-v2";
+
+function readArray<T>(key: string): T[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeArray(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* penyimpanan penuh atau diblokir: abaikan */
+  }
+}
+
+export interface CreateOrderInput {
+  buyerName: string; wa: string; address: string;
+  source: "online" | "admin_toko"; items: CartItem[];
+  /** Potongan voucher untuk tampilan/total lokal. Diskon tier dihitung dari
+   *  item bila tidak diisi, lalu dikirim ke server sebagai p_diskon. */
+  discount?: number; tierDiscount?: number; shipping?: number; voucher?: string | null;
+  paymentStatus?: Order["paymentStatus"]; note?: string | null;
+}
 
 interface StoreCtx {
-  state: StoreState; demoMode: boolean; supabaseReady: boolean;
+  state: StoreState;
+  /** true bila aplikasi jalan tanpa Supabase (data seed lokal). */
+  demoMode: boolean;
+  /** true bila data toko berhasil dimuat dari Supabase. */
+  dataReady: boolean;
+  /** Pesan kegagalan baca/tulis Supabase terakhir, untuk ditampilkan di panel admin. */
+  syncError: string;
+  session: Session | null;
+  isAdmin: boolean;
+  userEmail: string;
   set: (patch: Partial<StoreState>) => void;
-  addToCart: (item: CartItem) => void; removeCart: (id: string) => void; clearCart: () => void;
-  createOrder: (input: { buyerName: string; wa: string; address: string; source: "online" | "admin_toko"; items: CartItem[]; discount?: number; shipping?: number; paymentStatus?: Order["paymentStatus"] }) => Order;
-  updateOrder: (id: string, patch: Partial<Order>) => void;
+  addToCart: (item: CartItem) => void;
+  removeCart: (id: string) => void;
+  clearCart: () => void;
+  createOrder: (input: CreateOrderInput) => Promise<Order>;
+  updateOrder: (id: string, patch: Partial<Order>) => Promise<boolean>;
+  saveSettings: (next: Settings) => Promise<boolean>;
+  saveVoucher: (input: { code: string; percent: number }) => Promise<boolean>;
+  setVoucherActive: (id: string, active: boolean) => Promise<void>;
+  deleteVoucher: (id: string) => Promise<void>;
+  lookupVoucher: (code: string) => Promise<db.VoucherLookupResult | null>;
+  addColor: (input: { name: string; hex: string }) => Promise<boolean>;
+  removeColor: (id: string) => Promise<void>;
+  setStock: (productId: string, colorName: string, size: Size, qty: number) => Promise<void>;
+  saveProduct: (product: Product) => Promise<boolean>;
+  toggleProduct: (product: Product) => Promise<void>;
+  deleteProduct: (id: string) => Promise<void>;
+  refresh: () => Promise<void>;
+  signOut: () => Promise<void>;
   toast: (msg: string) => void; toastMsg: string;
 }
+
 const Ctx = createContext<StoreCtx | null>(null);
+
+const mergeOrders = (server: Order[], local: Order[], localWins = false): Order[] => {
+  const localById = new Map(local.map((o) => [o.id, o]));
+  const merged = server.map((o) => (localWins ? localById.get(o.id) ?? o : o));
+  const serverIds = new Set(server.map((o) => o.id));
+  return [...merged, ...local.filter((o) => !serverIds.has(o.id))];
+};
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<StoreState>(initial);
   const [toastMsg, setToastMsg] = useState("");
-  const [supabaseReady, setSupabaseReady] = useState(false);
-  const loaded = useRef(false);
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(KEY);
-      if (raw) setState({ ...initial, ...JSON.parse(raw) });
-    } catch { /* abaikan */ }
-    loaded.current = true;
-  }, []);
-  useEffect(() => {
-    if (loaded.current) try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* abaikan */ }
-  }, [state]);
-
-  // Coba ambil katalog dari Supabase; bila tabel belum ada/kosong, tetap demo seed lokal.
-  useEffect(() => {
-    const sb = getSupabase();
-    if (!sb) return;
-    (async () => {
-      try {
-        const { data, error } = await sb.from("products").select("*").eq("aktif", true).limit(50);
-        if (!error && data && data.length) {
-          setSupabaseReady(true);
-          setState((s) => ({
-            ...s,
-            products: data.map((r: Record<string, unknown>) => ({
-              id: String(r.id), name: String(r.nama), garment: r.garment_type as Product["garment"],
-              material: String(r.bahan ?? ""), description: String(r.deskripsi ?? ""),
-              basePrice: Number(r.harga_dasar ?? 0), active: Boolean(r.aktif),
-            })),
-          }));
-        }
-      } catch { /* mode demo */ }
-    })();
-  }, []);
+  const [dataReady, setDataReady] = useState(false);
+  const [syncError, setSyncError] = useState("");
+  const [session, setSession] = useState<Session | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const localOrders = useRef<Order[]>([]);
+  /** User yang keranjang servernya sudah digabung di sesi ini. Mencegah efek
+   *  keranjang menimpa keranjang server sebelum penggabungan selesai dibaca. */
+  const cartSyncedFor = useRef<string | null>(null);
+  const demoMode = !supabaseConfigured;
 
   const set = useCallback((patch: Partial<StoreState>) => setState((s) => ({ ...s, ...patch })), []);
+
   const toast = useCallback((msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => setToastMsg(""), 2800);
+    window.setTimeout(() => setToastMsg(""), 3200);
   }, []);
 
-  const value = useMemo<StoreCtx>(() => ({
-    state, demoMode: !supabaseReady, supabaseReady, set, toast, toastMsg,
-    addToCart: (item) => setState((s) => ({ ...s, cart: [...s.cart, item] })),
-    removeCart: (id) => setState((s) => ({ ...s, cart: s.cart.filter((i) => i.id !== id) })),
-    clearCart: () => setState((s) => ({ ...s, cart: [] })),
-    createOrder: (input) => {
-      const subtotal = input.items.reduce((a, i) => a + i.total, 0);
-      const discount = input.discount ?? 0;
-      const shipping = input.shipping ?? state.settings.shipping;
-      const now = new Date();
-      const order: Order = {
-        id: uid(),
-        number: `K${now.getFullYear()}-${String(state.orderSeq).padStart(5, "0")}`,
-        invoiceNumber: `INV/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(state.invoiceSeq).padStart(4, "0")}`,
-        source: input.source, buyerName: input.buyerName, wa: input.wa, address: input.address,
-        items: input.items, subtotal, discount, shipping,
-        total: subtotal - discount + shipping,
-        status: input.paymentStatus === "Lunas" ? "Dibayar" : "Menunggu Pembayaran",
-        paymentStatus: input.paymentStatus ?? "Belum Bayar",
-        createdAt: now.toISOString(),
-      };
-      setState((s) => ({ ...s, orders: [order, ...s.orders], invoiceSeq: s.invoiceSeq + 1, orderSeq: s.orderSeq + 1 }));
-      // Catat ke Supabase bila tersedia (best-effort, tidak memblokir demo)
-      const sb = getSupabase();
-      if (sb && supabaseReady) {
-        if (order.source === "online") {
-          sb.from("orders").insert({
-            source: order.source, nama_pelanggan: order.buyerName,
-            no_wa_pelanggan: order.wa.replace(/[^0-9]/g, "").replace(/^0/, "62"),
-            kontak: { nama: order.buyerName, no_wa: order.wa },
-            alamat: { jalan: order.address }, subtotal: order.subtotal,
-            diskon_jumlah: order.discount, ongkir: order.shipping, total: order.total,
-            status: "menunggu_pembayaran",
-          }).then(() => undefined, () => undefined);
+  /** Pesanan yang tampil = isi Supabase (semua, bila admin) + salinan lokal
+   *  pesanan yang dibuat dari perangkat ini (supaya tamu tetap bisa melacak). */
+  const loadUserData = useCallback(async (userId: string | null) => {
+    let serverOrders: Order[] = [];
+    try {
+      serverOrders = await db.loadOrders();
+    } catch (e) {
+      setSyncError(db.errorText(e));
+    }
+
+    let cart = readArray<CartItem>(CART_KEY);
+    if (userId) {
+      try {
+        const remote = await db.loadCart(userId);
+        if (remote.length) {
+          const remoteIds = new Set(remote.map((i) => i.id));
+          cart = [...remote, ...cart.filter((i) => !remoteIds.has(i.id))];
         }
+        if (cart.length > remote.length) await db.saveCart(userId, cart);
+      } catch {
+        /* keranjang di perangkat ini tetap dipakai */
       }
+    }
+
+    cartSyncedFor.current = userId;
+    setState((s) => ({ ...s, cart, orders: mergeOrders(serverOrders, localOrders.current) }));
+  }, []);
+
+  /** Baca ulang katalog, pengaturan, voucher, warna, dan stok dari Supabase. */
+  const loadStoreData = useCallback(async () => {
+    try {
+      const snapshot = await db.loadStore();
+      setState((s) => ({
+        ...s,
+        products: snapshot.products,
+        colors: snapshot.colors,
+        vouchers: snapshot.vouchers,
+        settings: snapshot.settings ?? s.settings,
+        stock: snapshot.stock,
+      }));
+    } catch (e) {
+      setSyncError(db.errorText(e));
+    } finally {
+      setDataReady(true);
+    }
+  }, []);
+
+  const boot = useCallback(async () => {
+    localOrders.current = readArray<Order>(ORDERS_KEY);
+    const savedTemplates = readArray<DesignTemplate>(TEMPLATES_KEY);
+    const savedCart = readArray<CartItem>(CART_KEY);
+
+    if (!supabaseConfigured) {
+      setState((s) => ({
+        ...s,
+        templates: savedTemplates.length ? savedTemplates : s.templates,
+        cart: savedCart,
+        orders: mergeOrders(seedOrders, localOrders.current, true),
+      }));
+      setDataReady(true);
+      return;
+    }
+
+    const sb = getSupabase();
+    if (!sb) {
+      setDataReady(true);
+      return;
+    }
+
+    setState((s) => ({
+      ...s,
+      templates: savedTemplates.length ? savedTemplates : s.templates,
+      cart: savedCart,
+    }));
+
+    // Sesi dibaca lebih dulu supaya permintaan data memakai token yang benar.
+    const { data } = await sb.auth.getSession();
+    setSession(data.session);
+    setIsAdmin(await db.isAdminUser(data.session?.user.id ?? null));
+    await loadStoreData();
+    await loadUserData(data.session?.user.id ?? null);
+  }, [loadStoreData, loadUserData]);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
+
+  // Ikuti perubahan sesi login (masuk, keluar, token diperbarui).
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    const sb = getSupabase();
+    if (!sb) return;
+    const { data } = sb.auth.onAuthStateChange((event) => {
+      if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "TOKEN_REFRESHED") return;
+      // Ditunda agar tidak memanggil Supabase di dalam callback auth.
+      window.setTimeout(() => {
+        void (async () => {
+          const { data: current } = await sb.auth.getSession();
+          setSession(current.session);
+          setIsAdmin(await db.isAdminUser(current.session?.user.id ?? null));
+          await loadStoreData();
+          await loadUserData(current.session?.user.id ?? null);
+        })();
+      }, 0);
+    });
+    return () => data.subscription.unsubscribe();
+  }, [loadStoreData, loadUserData]);
+
+  // Keranjang: cermin lokal selalu, dan tersimpan di Supabase bila sudah masuk akun.
+  useEffect(() => {
+    if (!dataReady) return;
+    writeArray(CART_KEY, state.cart);
+    if (!session || cartSyncedFor.current !== session.user.id) return;
+    const timer = window.setTimeout(() => {
+      void db.saveCart(session.user.id, state.cart).catch((e) => setSyncError(db.errorText(e)));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [state.cart, dataReady, session]);
+
+  // Template desain masih lokal (belum ada tabelnya di aplikasi ini).
+  useEffect(() => {
+    if (dataReady) writeArray(TEMPLATES_KEY, state.templates);
+  }, [state.templates, dataReady]);
+
+  const addToCart = useCallback((item: CartItem) => {
+    setState((s) => ({ ...s, cart: [...s.cart, item] }));
+  }, []);
+  const removeCart = useCallback((id: string) => {
+    setState((s) => ({ ...s, cart: s.cart.filter((i) => i.id !== id) }));
+  }, []);
+  const clearCart = useCallback(() => setState((s) => ({ ...s, cart: [] })), []);
+
+  const rememberLocalOrder = useCallback((order: Order) => {
+    localOrders.current = [order, ...localOrders.current.filter((o) => o.id !== order.id)];
+    writeArray(ORDERS_KEY, localOrders.current);
+  }, []);
+
+  const createOrder = useCallback(async (input: CreateOrderInput): Promise<Order> => {
+    const subtotal = input.items.reduce((a, i) => a + i.total, 0);
+    const discount = input.discount ?? 0;
+    const shipping = input.shipping ?? state.settings.shipping;
+    const now = new Date();
+
+    if (supabaseConfigured) {
+      const result = await db.placeOrder({
+        buyerName: input.buyerName, wa: input.wa, address: input.address,
+        source: input.source, items: input.items, subtotal, shipping,
+        discount: input.tierDiscount ?? tierDiscountOf(input.items, state.settings),
+        voucher: input.voucher ?? null, note: input.note ?? null,
+        paid: input.paymentStatus === "Lunas",
+      });
+      const order: Order = {
+        id: result.orderId,
+        number: result.number,
+        invoiceNumber: result.invoiceNumber,
+        source: input.source,
+        buyerName: input.buyerName,
+        wa: input.wa,
+        address: input.address,
+        items: input.items,
+        subtotal,
+        discount: result.discount || discount,
+        shipping,
+        total: result.total,
+        status: result.paymentStatus === "Lunas" ? "Dibayar" : "Menunggu Pembayaran",
+        paymentStatus: result.paymentStatus,
+        createdAt: now.toISOString(),
+        note: input.note ?? undefined,
+      };
+      rememberLocalOrder(order);
+      setState((s) => ({ ...s, orders: [order, ...s.orders] }));
       return order;
-    },
-    updateOrder: (id, patch) => setState((s) => ({ ...s, orders: s.orders.map((o) => (o.id === id ? { ...o, ...patch } : o)) })),
-  }), [state, supabaseReady, set, toast, toastMsg]);
+    }
+
+    const order: Order = {
+      id: uid(),
+      number: `K${now.getFullYear()}-${String(state.orderSeq).padStart(5, "0")}`,
+      invoiceNumber: `INV/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${String(state.invoiceSeq).padStart(4, "0")}`,
+      source: input.source, buyerName: input.buyerName, wa: input.wa, address: input.address,
+      items: input.items, subtotal, discount, shipping,
+      total: subtotal - discount + shipping,
+      status: input.paymentStatus === "Lunas" ? "Dibayar" : "Menunggu Pembayaran",
+      paymentStatus: input.paymentStatus ?? "Belum Bayar",
+      createdAt: now.toISOString(),
+      note: input.note ?? undefined,
+    };
+    rememberLocalOrder(order);
+    setState((s) => ({
+      ...s, orders: [order, ...s.orders],
+      invoiceSeq: s.invoiceSeq + 1, orderSeq: s.orderSeq + 1,
+    }));
+    return order;
+  }, [rememberLocalOrder, state.settings, state.invoiceSeq, state.orderSeq]);
+
+  const updateOrder = useCallback(async (id: string, patch: Partial<Order>): Promise<boolean> => {
+    const apply = (o: Order) => (o.id === id ? { ...o, ...patch } : o);
+    if (!supabaseConfigured) {
+      setState((s) => ({ ...s, orders: s.orders.map(apply) }));
+      const current = state.orders.find((o) => o.id === id);
+      if (current) {
+        localOrders.current = [apply(current), ...localOrders.current.filter((o) => o.id !== id)];
+        writeArray(ORDERS_KEY, localOrders.current);
+      }
+      return true;
+    }
+    try {
+      if (patch.status) await db.updateOrderStatus(id, patch.status);
+      if (patch.paymentStatus) await db.updatePaymentStatus(id, patch.paymentStatus);
+      setState((s) => ({ ...s, orders: s.orders.map(apply) }));
+      return true;
+    } catch (e) {
+      toast(`Gagal mengubah pesanan: ${db.errorText(e)}`);
+      return false;
+    }
+  }, [state.orders, toast]);
+
+  const saveSettings = useCallback(async (next: Settings): Promise<boolean> => {
+    const previous = state.settings;
+    setState((s) => ({ ...s, settings: next }));
+    if (!supabaseConfigured) {
+      toast("Tersimpan di perangkat ini. Mode demo tanpa Supabase.");
+      return true;
+    }
+    try {
+      await db.saveSettings(next);
+      toast("Pengaturan tersimpan di Supabase.");
+      return true;
+    } catch (e) {
+      setState((s) => ({ ...s, settings: previous }));
+      toast(`Gagal menyimpan pengaturan: ${db.errorText(e)}`);
+      return false;
+    }
+  }, [state.settings, toast]);
+
+  const saveVoucher = useCallback(async (input: { code: string; percent: number }): Promise<boolean> => {
+    if (!supabaseConfigured) {
+      const voucher: Voucher = { id: uid(), code: input.code.trim().toUpperCase(), percent: input.percent, active: true };
+      setState((s) => ({ ...s, vouchers: [voucher, ...s.vouchers] }));
+      toast("Voucher tersimpan di perangkat ini. Mode demo tanpa Supabase.");
+      return true;
+    }
+    try {
+      const saved = await db.saveVoucher(input);
+      setState((s) => ({ ...s, vouchers: [saved, ...s.vouchers.filter((v) => v.id !== saved.id)] }));
+      toast("Voucher tersimpan di Supabase.");
+      return true;
+    } catch (e) {
+      toast(`Gagal menyimpan voucher: ${db.errorText(e)}`);
+      return false;
+    }
+  }, [toast]);
+
+  const setVoucherActive = useCallback(async (id: string, active: boolean) => {
+    if (supabaseConfigured) {
+      try {
+        await db.setVoucherActive(id, active);
+      } catch (e) {
+        toast(`Gagal mengubah voucher: ${db.errorText(e)}`);
+        return;
+      }
+    }
+    setState((s) => ({ ...s, vouchers: s.vouchers.map((v) => (v.id === id ? { ...v, active } : v)) }));
+  }, [toast]);
+
+  const deleteVoucher = useCallback(async (id: string) => {
+    if (supabaseConfigured) {
+      try {
+        await db.deleteVoucher(id);
+      } catch (e) {
+        toast(`Gagal menghapus voucher: ${db.errorText(e)}`);
+        return;
+      }
+    }
+    setState((s) => ({ ...s, vouchers: s.vouchers.filter((v) => v.id !== id) }));
+    toast("Voucher dihapus.");
+  }, [toast]);
+
+  const lookupVoucher = useCallback(async (code: string): Promise<db.VoucherLookupResult | null> => {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return null;
+    if (supabaseConfigured) {
+      try {
+        return await db.lookupVoucher(normalized);
+      } catch (e) {
+        setSyncError(db.errorText(e));
+        return null;
+      }
+    }
+    const local = state.vouchers.find((v) => v.active && v.code.toUpperCase() === normalized);
+    return local
+      ? { code: local.code, percent: local.percent, nominal: local.nominal ?? 0, minSpend: 0 }
+      : null;
+  }, [state.vouchers]);
+
+  const addColor = useCallback(async (input: { name: string; hex: string }): Promise<boolean> => {
+    if (!supabaseConfigured) {
+      const color: ColorPreset = { id: uid(), name: input.name, hex: input.hex, active: true };
+      setState((s) => ({ ...s, colors: [...s.colors, color] }));
+      toast("Warna tersimpan di perangkat ini. Mode demo tanpa Supabase.");
+      return true;
+    }
+    try {
+      const saved = await db.saveColor(input, state.colors.length + 1);
+      setState((s) => ({
+        ...s,
+        colors: [...s.colors.filter((c) => c.name !== saved.name), saved],
+      }));
+      toast("Warna preset tersimpan di Supabase.");
+      return true;
+    } catch (e) {
+      toast(`Gagal menyimpan warna: ${db.errorText(e)}`);
+      return false;
+    }
+  }, [state.colors.length, toast]);
+
+  const removeColor = useCallback(async (id: string) => {
+    if (supabaseConfigured) {
+      try {
+        await db.setColorActive(id, false);
+      } catch (e) {
+        toast(`Gagal menonaktifkan warna: ${db.errorText(e)}`);
+        return;
+      }
+    }
+    setState((s) => ({ ...s, colors: s.colors.filter((c) => c.id !== id) }));
+    toast("Warna dinonaktifkan. Riwayat stok dan pesanan tetap utuh.");
+  }, [toast]);
+
+  const setStock = useCallback(async (productId: string, colorName: string, size: Size, qty: number) => {
+    const key = `${productId}|${colorName}|${size}`;
+    const previous = state.stock[key] ?? 0;
+    setState((s) => ({ ...s, stock: { ...s.stock, [key]: qty } }));
+    if (!supabaseConfigured) return;
+    try {
+      await db.saveStock(productId, colorName, size, qty);
+    } catch (e) {
+      setState((s) => ({ ...s, stock: { ...s.stock, [key]: previous } }));
+      toast(`Stok gagal disimpan: ${db.errorText(e)}`);
+    }
+  }, [state.stock, toast]);
+
+  const saveProduct = useCallback(async (product: Product): Promise<boolean> => {
+    if (!supabaseConfigured) {
+      setState((s) => ({
+        ...s,
+        products: s.products.some((p) => p.id === product.id)
+          ? s.products.map((p) => (p.id === product.id ? product : p))
+          : [...s.products, product],
+      }));
+      toast("Produk tersimpan di perangkat ini. Mode demo tanpa Supabase.");
+      return true;
+    }
+    try {
+      const saved = await db.saveProduct(product);
+      setState((s) => ({
+        ...s,
+        products: s.products.some((p) => p.id === product.id)
+          ? s.products.map((p) => (p.id === product.id ? saved : p))
+          : [...s.products, saved],
+      }));
+      toast("Produk tersimpan di Supabase.");
+      return true;
+    } catch (e) {
+      toast(`Gagal menyimpan produk: ${db.errorText(e)}`);
+      return false;
+    }
+  }, [toast]);
+
+  const toggleProduct = useCallback(async (product: Product) => {
+    const next = !product.active;
+    setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: next } : p)) }));
+    if (!supabaseConfigured) return;
+    try {
+      await db.setProductActive(product.id, next);
+    } catch (e) {
+      setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: !next } : p)) }));
+      toast(`Gagal mengubah produk: ${db.errorText(e)}`);
+    }
+  }, [toast]);
+
+  const deleteProduct = useCallback(async (id: string) => {
+    if (supabaseConfigured) {
+      try {
+        await db.deleteProduct(id);
+      } catch (e) {
+        toast(`Gagal menghapus produk: ${db.errorText(e)}`);
+        return;
+      }
+    }
+    setState((s) => ({ ...s, products: s.products.filter((p) => p.id !== id) }));
+    toast("Produk dihapus.");
+  }, [toast]);
+
+  const refresh = useCallback(async () => {
+    setSyncError("");
+    await boot();
+  }, [boot]);
+
+  const signOut = useCallback(async () => {
+    const sb = getSupabase();
+    if (!sb) {
+      toast("Mode demo tanpa akun.");
+      return;
+    }
+    await sb.auth.signOut();
+    setSession(null);
+    setIsAdmin(false);
+    await loadUserData(null);
+    toast("Sudah keluar.");
+  }, [loadUserData, toast]);
+
+  const value = useMemo<StoreCtx>(() => ({
+    state, demoMode, dataReady, syncError,
+    session, isAdmin, userEmail: session?.user.email ?? "",
+    set, addToCart, removeCart, clearCart, createOrder, updateOrder,
+    saveSettings, saveVoucher, setVoucherActive, deleteVoucher, lookupVoucher,
+    addColor, removeColor, setStock, saveProduct, toggleProduct, deleteProduct,
+    refresh, signOut, toast, toastMsg,
+  }), [
+    state, demoMode, dataReady, syncError, session, isAdmin,
+    set, addToCart, removeCart, clearCart, createOrder, updateOrder,
+    saveSettings, saveVoucher, setVoucherActive, deleteVoucher, lookupVoucher,
+    addColor, removeColor, setStock, saveProduct, toggleProduct, deleteProduct,
+    refresh, signOut, toast, toastMsg,
+  ]);
 
   return (
     <Ctx.Provider value={value}>
