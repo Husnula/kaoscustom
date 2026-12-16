@@ -20,11 +20,14 @@ const clampZoom = (z: number) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
  * diraycast ke segitiga mesh, jadi desain menempel mengikuti permukaan
  * dada/punggung dan ter-foreshorten alami saat kaos diputar, bukan
  * overlay HTML datar. */
-/* Patch syar'i disesuaikan penampang model aktual (torso lebih ramping,
- * permukaan depan z~0.21): nilai prototype membuat patch melayang. */
+/* Patch syar'i memakai nilai prototype. Basisnya bukan lagi GLB kurta
+ * ramping berwarna mustard (itu yang tampil seperti gamis dan menggeser
+ * warna), melainkan model lengan panjang yang dibentuk ulang di bawah
+ * menjadi kaos longgar A-line sampai di atas lutut, persis pendekatan
+ * prototype yang mengolah model kurta putih menjadi kaos syar'i. */
 const PRINT_PATCH: Record<"normal" | "syari", { x: number; y0: number; y1: number }> = {
   normal: { x: 0.345, y0: -0.32, y1: 0.43 },
-  syari: { x: 0.3, y0: -0.8, y1: 0.62 },
+  syari: { x: 0.42, y0: -0.88, y1: 0.8 },
 };
 const patchFor = (g: GarmentType) => (g === "kaos_syari" ? PRINT_PATCH.syari : PRINT_PATCH.normal);
 const vSpanOf = (g: GarmentType) => { const p = patchFor(g); return (p.y1 - p.y0) / (2 * p.x) / 2; };
@@ -78,7 +81,7 @@ function buildPrintPatch(geometry: THREE.BufferGeometry, garment: GarmentType, i
       }
       if (!best) {
         best = garment === "kaos_syari"
-          ? isBack ? { z: -0.215 + 0.5 * x * x, nx: 0, ny: 0, nz: -1 } : { z: 0.225 - 0.5 * x * x, nx: 0, ny: 0, nz: 1 }
+          ? isBack ? { z: -0.385 + 0.62 * x * x, nx: 0, ny: 0, nz: -1 } : { z: 0.385 - 0.62 * x * x, nx: 0, ny: 0, nz: 1 }
           : isBack ? { z: -0.412 + 0.16 * x * x, nx: 0, ny: 0, nz: -1 } : { z: 0.355 - 0.34 * x * x - 0.1 * Math.max(0, y - 0.2), nx: 0, ny: 0, nz: 1 };
       }
       const nl = Math.hypot(best.nx, best.ny, best.nz) || 1;
@@ -116,6 +119,59 @@ function makeDesignPlane(): DesignPlane {
     side: THREE.DoubleSide, alphaTest: 0.01,
   });
   return { canvas, tex, material, mesh: null };
+}
+
+/**
+ * Bentuk ulang model lengan panjang menjadi kaos syar'i longgar:
+ * dipanjangkan 1,20x (hem sampai di atas lutut, bounds akhir
+ * x ±0,87, y ±1,14 — sama dengan GARMENT_BOUNDS syari prototype),
+ * badan dilebarkan A-line ke bawah tanpa mengikuti lekuk pinggang,
+ * lengan tetap panjang. GLB kaos-syari.glb lama tidak dipakai lagi
+ * karena siluetnya gamis ramping (x ±0,51) bertekstur mustard.
+ */
+function reshapeSyariGeometry(geometry: THREE.BufferGeometry) {
+  const pos = geometry.attributes.position;
+  const nor = geometry.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    const ox = pos.getX(i), oy = pos.getY(i);
+    let x = ox * 0.92;
+    const y = oy * 1.2;
+    const t = THREE.MathUtils.clamp((0.12 - oy) / 1.07, 0, 1);
+    const body = THREE.MathUtils.clamp(1 - (Math.abs(ox) - 0.48) / 0.18, 0, 1);
+    x *= 1 + 0.14 * t * body;
+    pos.setXYZ(i, x, y, pos.getZ(i));
+    if (nor) {
+      const nx = nor.getX(i) / 0.92, ny = nor.getY(i) / 1.2, nz = nor.getZ(i);
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      nor.setXYZ(i, nx / nl, ny / nl, nz / nl);
+    }
+  }
+  pos.needsUpdate = true;
+  if (nor) nor.needsUpdate = true;
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+}
+
+/** Kerah tertutup (band mandarin) untuk syar'i, menutup cekungan leher
+ *  crew-neck model lengan panjang. Warna mengikuti pilihan buyer. */
+function makeSyariCollar(colorHex: string) {
+  const material = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(colorHex), roughness: 0.94, metalness: 0,
+    side: THREE.DoubleSide,
+  });
+  const band = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.195, 0.225, 0.2, 48, 1, true),
+    material,
+  );
+  band.scale.set(1, 1, 0.72);
+  band.position.set(0, 1.04, -0.04);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.018, 10, 48), material);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.set(1, 0.72, 1);
+  rim.position.set(0, 1.14, -0.04);
+  const collar = new THREE.Group();
+  collar.add(band, rim);
+  return { collar, material };
 }
 
 /** Preview 3D: GLB dari /models + desain sebagai tekstur canvas pada patch
@@ -267,10 +323,18 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
 
     const loader = new GLTFLoader();
     loader.load(
-      MODEL_FILE[garment],
+      // Syar'i memakai basis lengan panjang yang dibentuk ulang, bukan
+      // GLB kurta ramping berwarna (lihat reshapeSyariGeometry).
+      garment === "kaos_syari" ? MODEL_FILE.kaos_panjang : MODEL_FILE[garment],
       (gltf) => {
         if (disposed) return;
         const model = gltf.scene;
+        if (garment === "kaos_syari") {
+          model.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (mesh.isMesh) reshapeSyariGeometry(mesh.geometry);
+          });
+        }
         const box = new THREE.Box3().setFromObject(model);
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
@@ -289,10 +353,30 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
             mats.forEach((m) => {
               const std = m as THREE.MeshStandardMaterial;
-              if (std && "color" in std) { matsRef.current.push(std); std.color.set(colorHex); }
+              if (std && "color" in std) {
+                /* Lepas baseColorTexture: warna pilihan harus persis,
+                 * bukan dikalikan tekstur asli model. Ini akar bug
+                 * "klik Putih jadi kuning" (tekstur syar'i lama
+                 * mustard) dan navy yang menggelap di model lain.
+                 * Normal + roughness map dipertahankan untuk detail
+                 * lipatan kain yang netral. */
+                std.map = null;
+                std.metalness = 0;
+                std.roughness = 0.94;
+                std.normalScale?.set(0.65, 0.65);
+                std.side = THREE.DoubleSide;
+                std.needsUpdate = true;
+                matsRef.current.push(std);
+                std.color.set(colorHex);
+              }
             });
           }
         });
+        if (garment === "kaos_syari") {
+          const { collar, material } = makeSyariCollar(colorHex);
+          matsRef.current.push(material);
+          model.add(collar);
+        }
         if (bodyMesh) {
           const bm = bodyMesh as THREE.Mesh;
           if (!bm.geometry.attributes.normal) bm.geometry.computeVertexNormals();
