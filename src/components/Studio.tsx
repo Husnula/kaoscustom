@@ -161,7 +161,6 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
             <div className="text-xs">{designSummary}</div>
             {product.garment === "kaos_syari" && <div>Saran penempatan untuk kaos syar'i: Bawah Kanan atau Bawah Kiri.</div>}
             {product.garment === "hoodie" && <div>Desain depan ditaruh di atas kantong kangaroo.</div>}
-            <div className="text-[11px] text-slate-400">Model Polo Shirt oleh <a className="underline" href="https://vinish.dev/free-3d-models/" target="_blank" rel="noreferrer">vinish.dev</a>, CC BY 4.0, diwarnai ulang.</div>
           </div>
           {present && <div className="mt-2 rounded-2xl bg-brand p-4 text-center text-white"><div className="text-sm">Total untuk pelanggan</div><div className="text-3xl font-black">{rupiah(price.total)}</div></div>}
         </div>

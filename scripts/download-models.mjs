@@ -2,13 +2,12 @@
 /**
  * Unduh model 3D pakaian (.glb) ke public/models/.
  *
- * Sumber: Mint (CC0 1.0) untuk crew/vneck/panjang/sweater/hoodie/syari,
- * dan vinish.dev (CC BY 4.0, kredit wajib — lihat public/models/README.md
- * dan kredit di Studio) untuk Polo Shirt.
+ * Sumber: Mint (CC0 1.0) untuk semua model. Varian Polo tidak punya
+ * file model sendiri: kerahnya geometri 3D di atas basis crew-neck
+ * (lihat makePoloCollar di src/components/GarmentPreview.tsx).
  *
  * Cara kerja: model Mint di-fetch dari halaman modelnya, cari URL GLB
- * langsung di HTML (field `glbUrl` / `contentUrl` JSON-LD / URL .glb);
- * model vinish.dev punya URL GLB langsung (`url`).
+ * langsung di HTML (field `glbUrl` / `contentUrl` JSON-LD / URL .glb).
  *
  * Pemakaian:
  *   node scripts/download-models.mjs           # skip file yang sudah ada
@@ -26,7 +25,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_DIR = join(ROOT, "public", "models");
 const FORCE = process.argv.includes("--force");
 
-/** Daftar model: nama file tujuan -> halaman Mint (CC0) atau URL GLB langsung. */
+/** Daftar model: nama file tujuan -> halaman model Mint (CC0). */
 const MODELS = [
   {
     file: "kaos-pendek.glb",
@@ -34,15 +33,10 @@ const MODELS = [
     page: "https://mint.gg/free-3d-models/white-crew-neck-t-shirt",
   },
   {
-    // Varian kerah kaos pendek memakai aset 3D-nya sendiri.
+    // V-neck memakai aset 3D-nya sendiri; Polo memakai basis crew.
     file: "kaos-pendek-vneck.glb",
     label: "Kaos lengan pendek V-neck — V-Neck T-Shirt (Mint, CC0)",
     page: "https://mint.gg/free-3d-models/v-neck-t-shirt",
-  },
-  {
-    file: "kaos-pendek-polo.glb",
-    label: "Kaos lengan pendek Polo — Polo Shirt (vinish.dev, CC BY 4.0)",
-    url: "https://vinish-models.pages.dev/shirts-and-tops/polo-shirt.glb",
   },
   {
     file: "kaos-panjang.glb",
@@ -110,7 +104,7 @@ async function downloadModel(model) {
     return { file: model.file, status: "skip", bytes: statSync(dest).size };
   }
 
-  const glbUrl = model.url ?? findGlbUrl(await fetchText(model.page));
+  const glbUrl = findGlbUrl(await fetchText(model.page));
   if (!glbUrl) {
     throw new Error(
       `URL GLB tidak ditemukan di halaman ${model.page} ` +
