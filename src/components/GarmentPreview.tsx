@@ -1,24 +1,238 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { DesignLayer, GarmentType } from "@/lib/types";
+import type { DesignLayer, GarmentType, Side } from "@/lib/types";
 import { MODEL_FILE } from "@/lib/types";
 
 interface Props {
   garment: GarmentType; colorHex: string; layers: DesignLayer[];
-  angle: number; zoom?: number; onAngle?: (a: number) => void; heightClass?: string;
+  angle: number; zoom?: number; onAngle?: (a: number) => void;
+  onZoom?: (z: number) => void; showPrintArea?: boolean; heightClass?: string;
 }
 
-/** Preview 3D: memuat GLB dari /models (hasil `npm run download-models`).
- *  Bila model belum ada, tampil fallback ilustrasi SVG yang tetap mengikuti warna & desain. */
-export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, heightClass = "h-[380px]" }: Props) {
+const ZOOM_MIN = 0.7;
+const ZOOM_MAX = 2.4;
+const clampZoom = (z: number) => THREE.MathUtils.clamp(z, ZOOM_MIN, ZOOM_MAX);
+
+/* Area cetak di ruang model (model CC0 Mint ternormalisasi, y kira-kira
+ * -0.95..0.95). Nilai sama dengan prototype: patch grid di area ini
+ * diraycast ke segitiga mesh, jadi desain menempel mengikuti permukaan
+ * dada/punggung dan ter-foreshorten alami saat kaos diputar, bukan
+ * overlay HTML datar. */
+/* Patch syar'i disesuaikan penampang model aktual (torso lebih ramping,
+ * permukaan depan z~0.21): nilai prototype membuat patch melayang. */
+const PRINT_PATCH: Record<"normal" | "syari", { x: number; y0: number; y1: number }> = {
+  normal: { x: 0.345, y0: -0.32, y1: 0.43 },
+  syari: { x: 0.3, y0: -0.8, y1: 0.62 },
+};
+const patchFor = (g: GarmentType) => (g === "kaos_syari" ? PRINT_PATCH.syari : PRINT_PATCH.normal);
+const vSpanOf = (g: GarmentType) => { const p = patchFor(g); return (p.y1 - p.y0) / (2 * p.x) / 2; };
+const vTopOf = (g: GarmentType) => (1 - vSpanOf(g)) / 2;
+
+function buildPrintPatch(geometry: THREE.BufferGeometry, garment: GarmentType, isBack: boolean) {
+  const pp = patchFor(garment);
+  const x0 = -pp.x, x1 = pp.x, y0 = pp.y0, y1 = pp.y1;
+  const nx = 44, ny = garment === "kaos_syari" ? 76 : 54;
+  const vTop = vTopOf(garment), vSpan = vSpanOf(garment);
+  const pos = geometry.attributes.position;
+  const nor = geometry.attributes.normal;
+  const index = geometry.index;
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const vid = (t: number, k: number) => (index ? index.getX(t * 3 + k) : t * 3 + k);
+  const tris: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    const a = vid(t, 0), b = vid(t, 1), c = vid(t, 2);
+    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    const nz = nor ? (nor.getZ(a) + nor.getZ(b) + nor.getZ(c)) / 3 : isBack ? -1 : 1;
+    if (cx < x0 - 0.05 || cx > x1 + 0.05 || cy < y0 - 0.05 || cy > y1 + 0.05) continue;
+    if (isBack ? nz > -0.18 || cz > -0.2 : nz < 0.18 || cz < 0.05) continue;
+    tris.push(t);
+  }
+  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], indices: number[] = [];
+  for (let j = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const x = x0 + ((x1 - x0) * i) / nx;
+      const y = y1 - ((y1 - y0) * j) / ny;
+      let best: { z: number; nx: number; ny: number; nz: number } | null = null;
+      for (const t of tris) {
+        const ia = vid(t, 0), ib = vid(t, 1), ic = vid(t, 2);
+        const ax = pos.getX(ia), ay = pos.getY(ia), bx = pos.getX(ib), by = pos.getY(ib), cx2 = pos.getX(ic), cy2 = pos.getY(ic);
+        const den = (by - cy2) * (ax - cx2) + (cx2 - bx) * (ay - cy2);
+        if (Math.abs(den) < 1e-9) continue;
+        const wa = ((by - cy2) * (x - cx2) + (cx2 - bx) * (y - cy2)) / den;
+        const wb = ((cy2 - ay) * (x - cx2) + (ax - cx2) * (y - cy2)) / den;
+        const wc = 1 - wa - wb;
+        if (wa < -0.002 || wb < -0.002 || wc < -0.002) continue;
+        const z = wa * pos.getZ(ia) + wb * pos.getZ(ib) + wc * pos.getZ(ic);
+        if (!best || (isBack ? z < best.z : z > best.z)) {
+          best = {
+            z,
+            nx: nor ? wa * nor.getX(ia) + wb * nor.getX(ib) + wc * nor.getX(ic) : 0,
+            ny: nor ? wa * nor.getY(ia) + wb * nor.getY(ib) + wc * nor.getY(ic) : 0,
+            nz: nor ? wa * nor.getZ(ia) + wb * nor.getZ(ib) + wc * nor.getZ(ic) : isBack ? -1 : 1,
+          };
+        }
+      }
+      if (!best) {
+        best = garment === "kaos_syari"
+          ? isBack ? { z: -0.215 + 0.5 * x * x, nx: 0, ny: 0, nz: -1 } : { z: 0.225 - 0.5 * x * x, nx: 0, ny: 0, nz: 1 }
+          : isBack ? { z: -0.412 + 0.16 * x * x, nx: 0, ny: 0, nz: -1 } : { z: 0.355 - 0.34 * x * x - 0.1 * Math.max(0, y - 0.2), nx: 0, ny: 0, nz: 1 };
+      }
+      const nl = Math.hypot(best.nx, best.ny, best.nz) || 1;
+      const off = 0.0075;
+      positions.push(x + (best.nx / nl) * off, y + (best.ny / nl) * off, best.z + (best.nz / nl) * off);
+      normals.push(best.nx / nl, best.ny / nl, best.nz / nl);
+      uvs.push(isBack ? 1 - i / nx : i / nx, 1 - vTop - (j / ny) * vSpan);
+    }
+  }
+  for (let jj = 0; jj < ny; jj++) {
+    for (let ii = 0; ii < nx; ii++) {
+      const p = jj * (nx + 1) + ii, q = p + 1, r = p + nx + 1, s = r + 1;
+      if (isBack) indices.push(p, q, r, q, s, r);
+      else indices.push(p, r, q, q, r, s);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+
+interface DesignPlane { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture; material: THREE.MeshStandardMaterial; mesh: THREE.Mesh | null }
+function makeDesignPlane(): DesignPlane {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512; canvas.height = 1024;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshStandardMaterial({
+    map: tex, transparent: true, roughness: 0.95, metalness: 0,
+    depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    side: THREE.DoubleSide, alphaTest: 0.01,
+  });
+  return { canvas, tex, material, mesh: null };
+}
+
+/** Preview 3D: GLB dari /models + desain sebagai tekstur canvas pada patch
+ *  permukaan dada/punggung (seperti prototype), sehingga desain mengikuti
+ *  putaran kaos. Zoom: roda mouse, pinch dua jari, tombol +/-.
+ *  Bila model gagal dimuat, fallback ilustrasi SVG + overlay sederhana. */
+export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]" }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<THREE.Group | null>(null);
   const matsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const planesRef = useRef<Record<Side, DesignPlane> | null>(null);
+  const imageCache = useRef(new Map<string, HTMLImageElement>());
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
-  const drag = useRef<{ down: boolean; x: number; angle: number }>({ down: false, x: 0, angle: 0 });
+  const [zoomValue, setZoomValue] = useState(zoom);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const drag = useRef<{ x: number; angle: number }>({ x: 0, angle: 0 });
+  const pinch = useRef<{ dist: number; zoom: number } | null>(null);
+  const zoomRef = useRef(zoomValue);
+  zoomRef.current = zoomValue;
+
+  const applyZoom = useCallback((z: number) => {
+    const v = clampZoom(z);
+    setZoomValue(v);
+    onZoom?.(v);
+  }, [onZoom]);
+
+  // Tombol angle/Detail di Studio mengendalikan zoom lewat prop.
+  useEffect(() => { setZoomValue(clampZoom(zoom)); }, [zoom]);
+
+  const drawSide = useCallback((side: Side) => {
+    const planes = planesRef.current;
+    if (!planes) return;
+    const plane = planes[side];
+    const g = plane.canvas.getContext("2d");
+    if (!g) return;
+    const W = plane.canvas.width, H = plane.canvas.height;
+    g.clearRect(0, 0, W, H);
+    const vTop = vTopOf(garment), vSpan = vSpanOf(garment);
+    const cyOf = (py: number) => (vTop + py * vSpan) * H;
+    if (showPrintArea) {
+      const hoodieFront = garment === "hoodie" && side === "front";
+      const topPy = hoodieFront ? 0.05 : 0.035;
+      const botPy = hoodieFront ? 0.71 : 0.965;
+      g.save();
+      g.strokeStyle = "rgba(255,90,60,.8)";
+      g.lineWidth = 3;
+      g.setLineDash([12, 9]);
+      g.strokeRect(64, cyOf(topPy), 384, cyOf(botPy) - cyOf(topPy));
+      g.restore();
+    }
+    for (const l of layers) {
+      if (!l.visible || l.side !== side) continue;
+      // x/y layer = persen ruang pakaian; area cetak menempati x 64..448
+      // di kanvas, y dipetakan ke rentang area cetak (dada ~0.19, tengah
+      // ~0.47, bawah ~0.88) seperti preset prototype.
+      const cx = 64 + (l.x / 100) * 384;
+      const py = THREE.MathUtils.clamp((l.y - 18) / 64, 0, 1);
+      const cy = cyOf(py);
+      const chest = l.preset === "dada_kiri" || l.preset === "dada_kanan";
+      const bottom = l.preset === "bawah_kiri" || l.preset === "bawah_kanan";
+      g.save();
+      g.translate(cx, cy);
+      g.rotate(THREE.MathUtils.degToRad(l.rotation || 0));
+      let graphicH = 0;
+      if (l.image) {
+        let img = imageCache.current.get(l.image);
+        if (!img) {
+          img = new Image();
+          img.onload = () => drawSideRef.current(side);
+          img.src = l.image;
+          imageCache.current.set(l.image, img);
+        }
+        if (img.complete && img.naturalWidth) {
+          // Kotak contain proporsional: logo dada kecil, tengah tidak
+          // melebihi area cetak, aspect ratio selalu terjaga.
+          const box = (chest ? 150 : bottom ? 200 : 310) * l.scale;
+          const r = Math.min(box / img.naturalWidth, box / img.naturalHeight);
+          const w = img.naturalWidth * r, h = img.naturalHeight * r;
+          g.drawImage(img, -w / 2, -h / 2, w, h);
+          graphicH = h;
+        }
+      } else if (l.icon) {
+        const size = (chest ? 84 : bottom ? 110 : 150) * l.scale;
+        g.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        g.fillText(l.icon, 0, 0);
+        graphicH = size;
+      }
+      if (l.text && l.text.trim()) {
+        const size = (chest ? 36 : bottom ? 40 : 52) * Math.min(1.3, Math.max(0.5, l.scale));
+        g.font = `800 ${size}px "Plus Jakarta Sans",system-ui,sans-serif`;
+        g.textAlign = "center";
+        g.textBaseline = "middle";
+        const maxW = chest || bottom ? 210 : 430;
+        const words = l.text.trim().toUpperCase().split(/\s+/);
+        const lines: string[] = [];
+        let line = "";
+        for (const w of words) {
+          const test = line ? `${line} ${w}` : w;
+          if (g.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+        }
+        if (line) lines.push(line);
+        const startY = graphicH ? graphicH / 2 + size * 0.75 : -((lines.length - 1) * size * 1.18) / 2;
+        g.fillStyle = l.color;
+        g.shadowColor = "rgba(0,0,0,.18)";
+        g.shadowBlur = 6;
+        lines.forEach((ln, i) => g.fillText(ln, 0, startY + i * size * 1.18));
+      }
+      g.restore();
+    }
+    plane.tex.needsUpdate = true;
+  }, [garment, layers, showPrintArea]);
+  const drawSideRef = useRef(drawSide);
+  drawSideRef.current = drawSide;
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -27,8 +241,6 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(38, mount.clientWidth / Math.max(1, mount.clientHeight), 0.1, 100);
     camera.position.set(0, 0.1, 4.6);
-    // Jarak kamera dihitung dari dimensi model agar pas di semua aspek wadah:
-    // lebar efektif memakai sisi terlebar (termasuk saat model diputar).
     let fitH = 2.55;
     let fitW = 2.55;
     const fitCamera = () => {
@@ -50,6 +262,8 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2.5, 3, 4); scene.add(key);
     const fill = new THREE.DirectionalLight(0xdbeafe, 0.8); fill.position.set(-3, 1, 2); scene.add(fill);
     const group = new THREE.Group(); scene.add(group); groupRef.current = group;
+    const planes: Record<Side, DesignPlane> = { front: makeDesignPlane(), back: makeDesignPlane() };
+    planesRef.current = planes;
 
     const loader = new GLTFLoader();
     loader.load(
@@ -67,9 +281,11 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         model.scale.setScalar(scale);
         model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
         matsRef.current = [];
+        let bodyMesh: THREE.Mesh | null = null;
         model.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (mesh.isMesh) {
+            if (!bodyMesh || mesh.geometry.attributes.position.count > bodyMesh.geometry.attributes.position.count) bodyMesh = mesh;
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
             mats.forEach((m) => {
               const std = m as THREE.MeshStandardMaterial;
@@ -77,15 +293,26 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
             });
           }
         });
+        if (bodyMesh) {
+          const bm = bodyMesh as THREE.Mesh;
+          if (!bm.geometry.attributes.normal) bm.geometry.computeVertexNormals();
+          (["front", "back"] as Side[]).forEach((side) => {
+            const patch = new THREE.Mesh(buildPrintPatch(bm.geometry, garment, side === "back"), planes[side].material);
+            patch.renderOrder = 2;
+            planes[side].mesh = patch;
+            bm.add(patch);
+          });
+        }
         group.add(model);
         setLoaded(true); setFailed(false);
+        drawSideRef.current("front");
+        drawSideRef.current("back");
       },
       undefined,
       () => { if (!disposed) { setFailed(true); setLoaded(false); } },
     );
     let raf = 0;
     let visible = true;
-    // Hentikan render saat preview di luar layar supaya beberapa preview di satu halaman tidak membebani GPU.
     const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { rootMargin: "200px" });
     io.observe(mount);
     const tick = () => { if (visible) renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
@@ -99,7 +326,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       disposed = true; cancelAnimationFrame(raf); io.disconnect();
       window.removeEventListener("resize", onResize);
       renderer.dispose(); mount.removeChild(renderer.domElement);
-      groupRef.current = null; matsRef.current = [];
+      groupRef.current = null; matsRef.current = []; planesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [garment]);
@@ -108,74 +335,110 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
   useEffect(() => {
     if (groupRef.current) {
       groupRef.current.rotation.y = THREE.MathUtils.degToRad(angle);
-      groupRef.current.scale.setScalar(zoom);
+      groupRef.current.scale.setScalar(zoomValue);
     }
-  }, [angle, zoom, loaded]);
+  }, [angle, zoomValue, loaded]);
+  useEffect(() => {
+    if (loaded) { drawSide("front"); drawSide("back"); }
+  }, [drawSide, loaded]);
+
+  // Zoom roda mouse (non-passive supaya halaman tidak ikut scroll).
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || !onAngle) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      applyZoom(zoomRef.current * Math.exp(-e.deltaY * 0.0015));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [applyZoom, onAngle]);
 
   const norm = ((angle % 360) + 360) % 360;
-  const side = norm > 90 && norm < 270 ? "back" : "front";
-  const squeeze = Math.max(0.25, Math.abs(Math.cos(THREE.MathUtils.degToRad(angle))));
+  const side: Side = norm > 90 && norm < 270 ? "back" : "front";
+  const squeeze = Math.max(0.08, Math.abs(Math.cos(THREE.MathUtils.degToRad(angle))));
+
+  const pointerDist = () => {
+    const pts = [...pointers.current.values()];
+    return pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+  };
 
   return (
     <div
-      className={`relative ${heightClass} select-none overflow-hidden rounded-3xl border border-slate-200 bg-[radial-gradient(circle_at_50%_18%,#ffffff,#e8eef7_72%)] touch-pan-y`}
-      onPointerDown={(e) => { drag.current = { down: true, x: e.clientX, angle }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); }}
-      onPointerMove={(e) => { if (drag.current.down && onAngle) onAngle(drag.current.angle + (e.clientX - drag.current.x) * 0.6); }}
-      onPointerUp={() => { drag.current.down = false; }}
-      onPointerCancel={() => { drag.current.down = false; }}
+      ref={rootRef}
+      className={`relative ${heightClass} select-none overflow-hidden rounded-3xl border border-slate-200 bg-[radial-gradient(circle_at_50%_18%,#ffffff,#e8eef7_72%)] ${onAngle ? "touch-none" : "touch-pan-y"}`}
+      onPointerDown={(e) => {
+        if (!onAngle) return;
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+        if (pointers.current.size === 1) drag.current = { x: e.clientX, angle };
+        if (pointers.current.size === 2) pinch.current = { dist: pointerDist(), zoom: zoomRef.current };
+      }}
+      onPointerMove={(e) => {
+        if (!onAngle || !pointers.current.has(e.pointerId)) return;
+        pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.current.size === 2 && pinch.current && pinch.current.dist > 0) {
+          applyZoom(pinch.current.zoom * (pointerDist() / pinch.current.dist));
+        } else if (pointers.current.size === 1) {
+          onAngle(drag.current.angle + (e.clientX - drag.current.x) * 0.6);
+        }
+      }}
+      onPointerUp={(e) => { pointers.current.delete(e.pointerId); if (pointers.current.size < 2) pinch.current = null; }}
+      onPointerCancel={(e) => { pointers.current.delete(e.pointerId); pinch.current = null; }}
     >
       <div ref={mountRef} className="absolute inset-0" />
       {failed && <FallbackGarment garment={garment} colorHex={colorHex} angle={angle} />}
       {!loaded && !failed && (
         <div className="absolute inset-0 grid place-items-center text-sm font-bold text-slate-500">Menyiapkan preview 3D…</div>
       )}
-      {/* Lapisan desain: koordinat layer adalah ruang pakaian (0–100 melintasi
-          badan), jadi overlay dibatasi kotak seukuran pakaian di tengah kartu —
-          bukan seluruh kartu — agar preset dada/tengah/bawah akurat di badan. */}
-      <div
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[92%] w-[min(66%,360px)]"
-        style={{ transform: `translate(-50%,-50%) scaleX(${squeeze})` }}
-      >
-        {layers.filter((l) => l.visible && l.side === side).map((l) => {
-          const chest = l.preset === "dada_kiri" || l.preset === "dada_kanan";
-          const bottom = l.preset === "bawah_kiri" || l.preset === "bawah_kanan";
-          const width = l.image ? (chest ? 64 : bottom ? 92 : 140) : chest ? 84 : bottom ? 120 : 168;
-          return (
-            <div
-              key={l.id}
-              className="absolute flex flex-col items-center text-center"
-              style={{ left: `${l.x}%`, top: `${l.y}%`, transform: `translate(-50%,-50%) scale(${l.scale}) rotate(${l.rotation}deg)`, width }}
-            >
-              {l.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={l.image}
-                  alt="Desain"
-                  className="w-full object-contain"
-                  style={{ height: "auto", maxHeight: chest ? 64 : bottom ? 96 : 150 }}
-                />
-              ) : l.icon ? (
-                <div className={`${l.text ? "text-4xl" : "text-5xl"} leading-none`}>{l.icon}</div>
-              ) : null}
-              {l.text && (
-                <div
-                  className="font-black uppercase leading-tight tracking-wide"
-                  style={{ color: l.color, fontSize: chest ? 13 : 20, textShadow: "0 1px 8px rgba(0,0,0,.18)", textWrap: "balance" }}
-                >
-                  {l.text}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      {/* Overlay HTML hanya untuk fallback tanpa model; saat model termuat
+          desain dirender sebagai tekstur di permukaan mesh. */}
+      {failed && (
+        <div
+          className="pointer-events-none absolute left-1/2 top-1/2 h-[92%] w-[min(66%,360px)]"
+          style={{ transform: `translate(-50%,-50%) scaleX(${squeeze})`, opacity: Math.max(0.15, squeeze) }}
+        >
+          {layers.filter((l) => l.visible && l.side === side).map((l) => {
+            const chest = l.preset === "dada_kiri" || l.preset === "dada_kanan";
+            const bottom = l.preset === "bawah_kiri" || l.preset === "bawah_kanan";
+            const width = l.image ? (chest ? 64 : bottom ? 92 : 140) : chest ? 84 : bottom ? 120 : 168;
+            return (
+              <div
+                key={l.id}
+                className="absolute flex flex-col items-center text-center"
+                style={{ left: `${l.x}%`, top: `${l.y}%`, transform: `translate(-50%,-50%) scale(${l.scale}) rotate(${l.rotation}deg)`, width }}
+              >
+                {l.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={l.image} alt="Desain" className="w-full object-contain" style={{ height: "auto", maxHeight: chest ? 64 : bottom ? 96 : 150 }} />
+                ) : l.icon ? (
+                  <div className={`${l.text ? "text-4xl" : "text-5xl"} leading-none`}>{l.icon}</div>
+                ) : null}
+                {l.text && (
+                  <div className="font-black uppercase leading-tight tracking-wide" style={{ color: l.color, fontSize: chest ? 13 : 20, textShadow: "0 1px 8px rgba(0,0,0,.18)", textWrap: "balance" }}>
+                    {l.text}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {layers.length > 0 && (
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-brand">
           {side === "front" ? "Sisi Depan" : "Sisi Belakang"}
         </span>
       )}
       {onAngle && (
-        <span className="absolute bottom-3 left-3 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white">Seret untuk memutar</span>
+        <>
+          <span className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white">Seret untuk memutar 360°</span>
+          <div className="absolute bottom-3 right-3 flex overflow-hidden rounded-full bg-white/95 shadow ring-1 ring-slate-200">
+            <button type="button" aria-label="Perkecil preview" className="grid h-10 w-10 place-items-center text-xl font-black text-slate-700"
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => applyZoom(zoomRef.current / 1.25)}>−</button>
+            <button type="button" aria-label="Perbesar preview" className="grid h-10 w-10 place-items-center border-l border-slate-200 text-xl font-black text-slate-700"
+              onPointerDown={(e) => e.stopPropagation()} onClick={() => applyZoom(zoomRef.current * 1.25)}>+</button>
+          </div>
+        </>
       )}
       {failed && (
         <span className="absolute bottom-3 right-3 rounded-full bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-800">

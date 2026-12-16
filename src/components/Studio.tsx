@@ -86,7 +86,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
       patchLayer(existing.id, { image, visible: true });
       setActiveLayer(existing.id); setTab("layer");
     } else {
-      addLayer("image", { image, preset: "dada_kiri", x: 34, y: 30, scale: 1 });
+      addLayer("image", { image, preset: "dada_kiri", x: 66, y: 30, scale: 1 });
     }
   };
   const buildItem = (): CartItem => ({
@@ -110,7 +110,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div>
-          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} heightClass={present ? "h-[520px]" : "h-[390px]"} />
+          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea heightClass={present ? "h-[520px]" : "h-[390px]"} />
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {ANGLES.map(([label, a, z]) => (
               <button key={label} className={`chip ${angle === a && zoom === z ? "chip-active" : ""}`} onClick={() => { setAngle(a); setZoom(z); }}>{label}</button>
@@ -119,6 +119,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <button className="chip" onClick={() => setPresent(!present)}>{present ? "Keluar Presentasi" : "Mode Presentasi"}</button>
             )}
           </div>
+          <p className="mt-2 text-sm text-slate-500">Garis putus-putus adalah batas area cetak. Seret untuk memutar 360°, roda mouse / pinch / tombol + − untuk zoom.</p>
           <div className="mt-2 text-sm text-slate-600">
             <div><b className="text-ink">{product.name}</b></div>
             <div>{GARMENT_LABEL[product.garment]}, warna {colorName}, {price.qty} pcs</div>
