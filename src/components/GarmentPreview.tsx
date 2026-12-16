@@ -67,7 +67,11 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       () => { if (!disposed) { setFailed(true); setLoaded(false); } },
     );
     let raf = 0;
-    const tick = () => { renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
+    let visible = true;
+    // Hentikan render saat preview di luar layar supaya beberapa preview di satu halaman tidak membebani GPU.
+    const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { rootMargin: "200px" });
+    io.observe(mount);
+    const tick = () => { if (visible) renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
     tick();
     const onResize = () => {
       camera.aspect = mount.clientWidth / Math.max(1, mount.clientHeight);
@@ -76,7 +80,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     };
     window.addEventListener("resize", onResize);
     return () => {
-      disposed = true; cancelAnimationFrame(raf);
+      disposed = true; cancelAnimationFrame(raf); io.disconnect();
       window.removeEventListener("resize", onResize);
       renderer.dispose(); mount.removeChild(renderer.domElement);
       groupRef.current = null; matsRef.current = [];
@@ -129,13 +133,17 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
           </div>
         ))}
       </div>
-      <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-brand">
-        {side === "front" ? "Sisi Depan" : "Sisi Belakang"}
-      </span>
-      <span className="absolute bottom-3 left-3 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white">Seret untuk memutar 360°</span>
+      {layers.length > 0 && (
+        <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-brand">
+          {side === "front" ? "Sisi Depan" : "Sisi Belakang"}
+        </span>
+      )}
+      {onAngle && (
+        <span className="absolute bottom-3 left-3 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white">Seret untuk memutar</span>
+      )}
       {failed && (
         <span className="absolute bottom-3 right-3 rounded-full bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-800">
-          Model 3D belum diunduh — jalankan npm run download-models
+          Preview 3D belum siap. Jalankan npm run download-models.
         </span>
       )}
     </div>

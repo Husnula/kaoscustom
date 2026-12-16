@@ -33,8 +33,8 @@ export default function Invoice({ order }: { order: Order }) {
         <button className="chip" onClick={() => setFormat("a4")}>Pratinjau A4</button>
         <button className="chip" onClick={() => setFormat("thermal80")}>Thermal 80mm</button>
         <button className="chip" onClick={() => setFormat("thermal58")}>Thermal 58mm</button>
-        <button className="btn-primary" onClick={() => print(format)}>🖨 Cetak {thermal ? "Thermal" : "A4"}</button>
-        <a className="btn-teal" target="_blank" rel="noreferrer" href={waLink(order, s.storeName, s.waTemplate, s.productionDays)}>Kirim WA (teks)</a>
+        <button className="btn-primary" onClick={() => print(format)}>Cetak {thermal ? "Thermal" : "A4"}</button>
+        <a className="btn-primary" target="_blank" rel="noreferrer" href={waLink(order, s.storeName, s.waTemplate, s.productionDays)}>Kirim WA (teks)</a>
       </div>
       <div id="invoice-print" className={thermal ? `thermal ${format === "thermal58" ? "thermal58" : ""}` : "a4"}>
         <div className="flex items-start justify-between gap-4">
@@ -51,9 +51,9 @@ export default function Invoice({ order }: { order: Order }) {
         <hr className="my-3 border-dashed" />
         <div className="text-sm leading-6">
           <div>Pelanggan: <b>{order.buyerName}</b> ({order.wa})</div>
-          <div>Pesanan: <b>{order.number}</b> • {order.source === "admin_toko" ? "Pesan lewat Admin (Toko)" : "Online"}</div>
+          <div>Pesanan: <b>{order.number}</b> ({order.source === "admin_toko" ? "Pesan lewat Admin (Toko)" : "Online"})</div>
           <div>Alamat: {order.address}</div>
-          <div>Status: {order.status} • Pembayaran: <b>{order.paymentStatus}</b></div>
+          <div>Status: {order.status}, pembayaran <b>{order.paymentStatus}</b></div>
         </div>
         <hr className="my-3 border-dashed" />
         {order.items.map((i) => (
@@ -61,8 +61,9 @@ export default function Invoice({ order }: { order: Order }) {
             <div>
               <b>{i.productName}</b>
               <div className="text-slate-500">
-                {GARMENT_LABEL[i.garment]} • {i.colorName} • {sizeSummary(i)} • Desain: {layerSummary(i)}
+                {GARMENT_LABEL[i.garment]}, warna {i.colorName}, ukuran {sizeSummary(i)}
               </div>
+              <div className="text-slate-500">Desain: {layerSummary(i)}</div>
               <div className="text-slate-500">{i.qty} pcs × {rupiah(i.unitPrice)}</div>
             </div>
             <b>{rupiah(i.total)}</b>

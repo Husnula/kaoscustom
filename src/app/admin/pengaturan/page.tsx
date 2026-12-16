@@ -26,7 +26,7 @@ export default function Pengaturan() {
         </div>
         {field("Template pesan WhatsApp (variabel: {nama} {toko} {faktur} {pesanan} {total} {status} {produksi})", "waTemplate", true)}
         {field("Aturan retur", "returnPolicy", true)}
-        <button className="btn-primary mt-5" onClick={() => { set({ settings: s }); toast("Pengaturan tersimpan — dipakai di faktur & pesan WA"); }}>
+        <button className="btn-primary mt-5" onClick={() => { set({ settings: s }); toast("Pengaturan tersimpan dan dipakai di faktur serta pesan WhatsApp."); }}>
           Simpan Pengaturan
         </button>
       </div>

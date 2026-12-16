@@ -32,7 +32,7 @@ export default function HargaPromo() {
           {num("Tier 2 mulai (pcs)", "tier2Qty")}
           {num("Tier 2 diskon (%)", "tier2Percent")}
         </div>
-        <button className="btn-primary mt-5" onClick={() => { set({ settings: s }); toast("Harga tersimpan — langsung berlaku di Studio buyer"); }}>
+        <button className="btn-primary mt-5" onClick={() => { set({ settings: s }); toast("Harga tersimpan dan langsung berlaku di Studio."); }}>
           Simpan Harga
         </button>
         <p className="mt-2 text-sm text-slate-500">Harga dasar per produk diatur di menu Produk. Pesanan lama tidak berubah.</p>
@@ -40,8 +40,8 @@ export default function HargaPromo() {
       <div className="card mt-4">
         <h2 className="font-black">Voucher</h2>
         <div className="mt-2 flex flex-wrap gap-2">
-          <input className="input !w-44 uppercase" placeholder="KODE" value={code} onChange={(e) => setCode(e.target.value)} />
-          <input className="input !w-28" type="number" value={percent} onChange={(e) => setPercent(+e.target.value)} />
+          <input aria-label="Kode voucher" className="input !w-44 uppercase" placeholder="KODE" value={code} onChange={(e) => setCode(e.target.value)} />
+          <input aria-label="Potongan voucher dalam persen" className="input !w-28" type="number" value={percent} onChange={(e) => setPercent(+e.target.value)} />
           <button className="btn-primary" onClick={() => {
             if (!code.trim()) return toast("Isi kode voucher");
             set({ vouchers: [...state.vouchers, { id: uid(), code: code.trim().toUpperCase(), percent, active: true }] });
@@ -51,7 +51,7 @@ export default function HargaPromo() {
         <div className="mt-3 grid gap-2">
           {state.vouchers.map((v) => (
             <div key={v.id} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3">
-              <b className="flex-1">{v.code} — {v.percent}%</b>
+              <b className="flex-1">{v.code} ({v.percent}%)</b>
               <span className="badge">{v.active ? "Aktif" : "Nonaktif"}</span>
               <button className="btn-ghost" onClick={() => set({ vouchers: state.vouchers.map((x) => x.id === v.id ? { ...x, active: !x.active } : x) })}>
                 {v.active ? "Nonaktifkan" : "Aktifkan"}

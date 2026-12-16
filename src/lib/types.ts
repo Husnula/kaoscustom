@@ -48,9 +48,9 @@ export const MODEL_FILE: Record<GarmentType, string> = {
 };
 export const SIZES: Size[] = ["S", "M", "L", "XL", "XXL"];
 export const SIZE_GUIDE: Record<Size, string> = {
-  S: "Lebar 48 cm • Panjang 68 cm", M: "Lebar 51 cm • Panjang 70 cm",
-  L: "Lebar 54 cm • Panjang 72 cm", XL: "Lebar 57 cm • Panjang 74 cm",
-  XXL: "Lebar 60 cm • Panjang 76 cm",
+  S: "Lebar 48 cm, panjang 68 cm", M: "Lebar 51 cm, panjang 70 cm",
+  L: "Lebar 54 cm, panjang 72 cm", XL: "Lebar 57 cm, panjang 74 cm",
+  XXL: "Lebar 60 cm, panjang 76 cm",
 };
 export const PRESETS: { id: Preset; label: string; side: Side; x: number; y: number; scale: number }[] = [
   { id: "dada_kiri", label: "Dada Kiri", side: "front", x: 38, y: 30, scale: 0.5 },

@@ -7,7 +7,6 @@ body { @apply bg-slate-100 text-ink antialiased; }
 .input { @apply min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20; }
 .label { @apply mb-2 mt-4 block font-extrabold; }
 .btn-primary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2 font-extrabold text-white disabled:opacity-50; }
-.btn-teal { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-teal2 px-4 py-2 font-extrabold text-white; }
 .btn-ghost { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-slate-100 px-4 py-2 font-extrabold text-ink disabled:opacity-50; }
 .chip { @apply inline-flex min-h-10 items-center rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-extrabold whitespace-nowrap disabled:opacity-40; }
 .chip-active { @apply border-brand bg-brand text-white; }
@@ -15,6 +14,16 @@ body { @apply bg-slate-100 text-ink antialiased; }
 .badge { @apply inline-flex rounded-full bg-brand-soft px-2.5 py-1 text-xs font-black text-brand whitespace-nowrap; }
 .th { @apply px-3 py-2 text-left text-xs font-black uppercase tracking-wide text-slate-500; }
 .td { @apply px-3 py-2.5 align-top; }
+
+/* Satu sistem bentuk: kartu 24px, tombol & input 12px, chip/badge pill. */
+/* Satu aksen: brand #173f7a. Warna lain hanya netral slate. */
+/* Skala z: 30 header, 40 nav bawah, 50 drawer admin, 70 toast. */
+
+.input::placeholder { color: #64748b; } /* slate-500, kontras AA di atas putih */
+
+a:focus-visible, button:focus-visible, select:focus-visible {
+  outline: 2px solid #173f7a; outline-offset: 2px;
+}
 
 /* Faktur */
 #invoice-print.a4 { @apply rounded-2xl border border-slate-200 bg-white p-6; }

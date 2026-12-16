@@ -10,7 +10,7 @@ export default function AdminTemplate() {
     if (!form || !form.name.trim()) return toast("Nama template wajib diisi");
     const exists = state.templates.some((t) => t.id === form.id);
     set({ templates: exists ? state.templates.map((t) => (t.id === form.id ? form : t)) : [...state.templates, form] });
-    setForm(null); toast("Template tersimpan — tampil di Studio buyer");
+    setForm(null); toast("Template tersimpan dan muncul di Studio.");
   };
   return (
     <div>

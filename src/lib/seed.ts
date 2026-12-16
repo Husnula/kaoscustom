@@ -27,7 +27,7 @@ export const seedSettings: Settings = {
   storeName: "KaosCustom.id",
   address: "Jl. Merdeka No. 10, Yogyakarta",
   wa: "0812-3456-7890",
-  productionDays: "5–7 hari kerja",
+  productionDays: "5-7 hari kerja",
   printFront: 25000, printBack: 20000, xxlFee: 10000, shipping: 15000,
   tier1Qty: 12, tier1Percent: 10, tier2Qty: 24, tier2Percent: 15,
   waTemplate: "Halo {nama}, terima kasih sudah pesan di {toko}.\nFaktur: {faktur}\nPesanan: {pesanan}\nTotal: {total}\nStatus: {status}\nEstimasi produksi: {produksi}.",

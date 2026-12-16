@@ -25,7 +25,7 @@ export default function Pelanggan() {
                 <td className="td">{c.orders}</td><td className="td font-black text-brand">{rupiah(c.spent)}</td>
                 <td className="td">{new Date(c.last).toLocaleDateString("id-ID")}</td>
                 <td className="td">
-                  <a className="btn-teal" target="_blank" rel="noreferrer"
+                  <a className="btn-primary" target="_blank" rel="noreferrer"
                     href={`https://wa.me/${c.wa.replace(/[^0-9]/g, "").replace(/^0/, "62")}?text=${encodeURIComponent(`Halo ${c.name}, terima kasih sudah pesan di ${state.settings.storeName}.`)}`}>
                     WA
                   </a>

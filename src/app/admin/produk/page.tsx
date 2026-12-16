@@ -14,7 +14,7 @@ export default function AdminProduk() {
     if (!form || !form.name.trim()) return toast("Nama produk wajib diisi");
     const exists = state.products.some((p) => p.id === form.id);
     set({ products: exists ? state.products.map((p) => (p.id === form.id ? form : p)) : [...state.products, form] });
-    setForm(null); toast(exists ? "Produk diperbarui — langsung tampil di katalog buyer" : "Produk ditambah — langsung tampil di katalog buyer");
+    setForm(null); toast(exists ? "Produk diperbarui dan langsung tampil di katalog." : "Produk ditambah dan langsung tampil di katalog.");
   };
   return (
     <div>
@@ -48,10 +48,11 @@ export default function AdminProduk() {
       <div className="mt-4 grid gap-3">
         {state.products.map((p) => (
           <div key={p.id} className="card flex flex-wrap items-center gap-3">
-            <span className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-soft text-2xl">👕</span>
+            <span aria-hidden className="grid h-14 w-14 place-items-center rounded-2xl bg-brand-soft text-sm font-black tracking-tight text-brand">KC</span>
             <div className="flex-1">
               <b>{p.name}</b> <span className="badge">{GARMENT_LABEL[p.garment]}</span>
-              <div className="text-sm text-slate-500">{p.material} • {p.description}</div>
+              <div className="text-sm text-slate-500">{p.material}</div>
+              <div className="text-sm text-slate-500">{p.description}</div>
               <div className="font-black text-brand">{rupiah(p.basePrice)}</div>
             </div>
             <span className="badge">{p.active ? "Aktif" : "Nonaktif"}</span>

@@ -3,7 +3,7 @@ import "./globals.css";
 import { StoreProvider } from "@/lib/store";
 
 export const metadata: Metadata = {
-  title: "KaosCustom.id — Desain Kaos, Sweater, Hoodie & Syar'i dalam 3D",
+  title: "KaosCustom.id: Desain Kaos, Sweater, Hoodie & Syar'i dalam 3D",
   description: "Toko custom pakaian satuan & jumlah banyak dengan preview 3D, warna hex, logo dada, faktur otomatis.",
 };
 

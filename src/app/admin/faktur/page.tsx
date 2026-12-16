@@ -18,7 +18,7 @@ export default function AdminFaktur() {
             <button key={o.id} onClick={() => setSelected(o)}
               className={`card text-left ${selected?.id === o.id ? "!border-brand bg-brand-soft" : ""}`}>
               <b>{o.invoiceNumber}</b>
-              <div className="text-sm text-slate-500">{o.buyerName} • #{o.number} • {o.source === "admin_toko" ? "Admin (Toko)" : "Online"}</div>
+              <div className="text-sm text-slate-500">{o.buyerName}, #{o.number}, {o.source === "admin_toko" ? "Admin (Toko)" : "Online"}</div>
               <div className="flex justify-between"><span className="font-black text-brand">{rupiah(o.total)}</span><span className="badge">{o.paymentStatus}</span></div>
             </button>
           ))}

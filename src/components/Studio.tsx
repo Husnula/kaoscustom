@@ -64,11 +64,11 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
     <div>
       {mode === "admin" && (
         <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-4">
-          <b>Mode Admin — membuat pesanan untuk pelanggan di toko.</b>
+          <b>Mode Admin: membuat pesanan untuk pelanggan di toko.</b>
           <p className="text-sm text-slate-600">Tunjukkan preview ke pelanggan, bantu desain, lalu buat pesanan atas namanya. Harga sama dengan online.</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <input className="input" placeholder="Nama pelanggan walk-in" value={walkin.name} onChange={(e) => setWalkin({ ...walkin, name: e.target.value })} />
-            <input className="input" placeholder="No. WhatsApp pelanggan" value={walkin.wa} onChange={(e) => setWalkin({ ...walkin, wa: e.target.value })} />
+            <input aria-label="Nama pelanggan walk-in" className="input" placeholder="Nama pelanggan walk-in" value={walkin.name} onChange={(e) => setWalkin({ ...walkin, name: e.target.value })} />
+            <input aria-label="Nomor WhatsApp pelanggan" className="input" placeholder="No. WhatsApp pelanggan" value={walkin.wa} onChange={(e) => setWalkin({ ...walkin, wa: e.target.value })} />
           </div>
         </div>
       )}
@@ -84,11 +84,12 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <button className="chip" onClick={() => setPresent(!present)}>{present ? "Keluar Presentasi" : "Mode Presentasi"}</button>
             )}
           </div>
-          <p className="mt-2 text-sm text-slate-500">
-            {product.name} • {GARMENT_LABEL[product.garment]} • {colorName} • {price.qty} pcs
-            {product.garment === "kaos_syari" && " • Saran desain syar'i: Bawah Kanan/Kiri."}
-            {product.garment === "hoodie" && " • Desain depan di atas kantong kangaroo."}
-          </p>
+          <div className="mt-2 text-sm text-slate-600">
+            <div><b className="text-ink">{product.name}</b></div>
+            <div>{GARMENT_LABEL[product.garment]}, warna {colorName}, {price.qty} pcs</div>
+            {product.garment === "kaos_syari" && <div>Saran penempatan untuk kaos syar'i: Bawah Kanan atau Bawah Kiri.</div>}
+            {product.garment === "hoodie" && <div>Desain depan ditaruh di atas kantong kangaroo.</div>}
+          </div>
           {present && <div className="mt-2 rounded-2xl bg-brand p-4 text-center text-white"><div className="text-sm">Total untuk pelanggan</div><div className="text-3xl font-black">{rupiah(price.total)}</div></div>}
         </div>
 
@@ -117,10 +118,11 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <label className="label">Model pakaian</label>
               <select className="input" value={product.id} onChange={(e) => setProductId(e.target.value)}>
                 {activeProducts.filter((p) => p.garment === product.garment).map((p) => (
-                  <option key={p.id} value={p.id}>{p.name} — {rupiah(p.basePrice)}</option>
+                  <option key={p.id} value={p.id}>{p.name} ({rupiah(p.basePrice)})</option>
                 ))}
               </select>
-              <p className="mt-2 text-sm text-slate-500">{product.material} — {product.description}</p>
+              <p className="mt-2 text-sm text-slate-600">{product.material}</p>
+              <p className="text-sm text-slate-600">{product.description}</p>
 
               <label className="label">Pilih warna pakaian</label>
               <div className="flex flex-wrap gap-2">
@@ -193,9 +195,9 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                   <div key={l.id} className={`flex items-center gap-2 rounded-2xl border p-3 ${l.id === activeLayer ? "border-brand bg-brand-soft" : "border-slate-200"}`}>
                     <button className="flex-1 text-left" onClick={() => { setActiveLayer(l.id); setAngle(l.side === "back" ? 180 : 0); }}>
                       <b className="block text-sm">{l.icon ?? ""} {l.text || (l.image ? "Gambar upload" : "Elemen")} </b>
-                      <span className="text-xs text-slate-500">{l.side === "front" ? "Depan" : "Belakang"} • {PRESETS.find((p) => p.id === l.preset)?.label ?? "Manual"}</span>
+                      <span className="text-xs text-slate-600">{l.side === "front" ? "Depan" : "Belakang"}, {PRESETS.find((p) => p.id === l.preset)?.label ?? "Manual"}</span>
                     </button>
-                    <button className="chip" onClick={() => patchLayer(l.id, { visible: !l.visible })}>{l.visible ? "👁" : "—"}</button>
+                    <button className="chip" onClick={() => patchLayer(l.id, { visible: !l.visible })}>{l.visible ? "Sembunyikan" : "Tampilkan"}</button>
                     <button className="chip" disabled={i === 0} onClick={() => { const ls = [...layers]; [ls[i - 1], ls[i]] = [ls[i], ls[i - 1]]; setLayers(ls); }}>↑</button>
                     <button className="chip" onClick={() => setLayers(layers.filter((x) => x.id !== l.id))}>Hapus</button>
                   </div>
@@ -207,7 +209,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                   <div className="flex flex-wrap gap-2">
                     {PRESETS.map((p) => (
                       <button key={p.id} className={`chip ${layer.preset === p.id ? "chip-active" : ""}`} onClick={() => applyPreset(p.id)}>
-                        {p.label}{product.garment === "kaos_syari" && (p.id === "bawah_kiri" || p.id === "bawah_kanan") ? " ★" : ""}
+                        {p.label}{product.garment === "kaos_syari" && (p.id === "bawah_kiri" || p.id === "bawah_kanan") ? " (disarankan)" : ""}
                       </button>
                     ))}
                   </div>
@@ -228,21 +230,23 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <div className="grid gap-2">
                 {SIZES.map((s) => (
                   <div key={s} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3">
-                    <div className="flex-1"><b>{s}</b><div className="text-xs text-slate-500">{SIZE_GUIDE[s]}{s === "XXL" ? ` • +${rupiah(state.settings.xxlFee)}/pcs` : ""}</div></div>
+                    <div className="flex-1"><b>{s}</b><div className="text-xs text-slate-600">{SIZE_GUIDE[s]}{s === "XXL" ? `, tambahan ${rupiah(state.settings.xxlFee)}/pcs` : ""}</div></div>
                     <button className="qty-btn" onClick={() => setSizeMatrix({ ...sizeMatrix, [s]: Math.max(0, sizeMatrix[s] - 1) })}>−</button>
                     <b className="w-8 text-center">{sizeMatrix[s]}</b>
                     <button className="qty-btn" onClick={() => setSizeMatrix({ ...sizeMatrix, [s]: Math.min(999, sizeMatrix[s] + 1) })}>+</button>
                   </div>
                 ))}
               </div>
-              <p className="mt-2 text-sm text-slate-500">Diskon otomatis: {state.settings.tier1Qty}+ pcs {state.settings.tier1Percent}% • {state.settings.tier2Qty}+ pcs {state.settings.tier2Percent}%</p>
+              <p className="mt-2 text-sm text-slate-600">
+                Diskon otomatis mulai {state.settings.tier1Qty} pcs sebesar {state.settings.tier1Percent}%, mulai {state.settings.tier2Qty} pcs sebesar {state.settings.tier2Percent}%.
+              </p>
             </div>
           )}
 
           <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-4 leading-7">
             <div className="flex justify-between"><span>Polos</span><b>{rupiah(price.base)}</b></div>
-            <div className="flex justify-between"><span>Cetak depan</span><b>{price.printFront ? rupiah(price.printFront) : "—"}</b></div>
-            <div className="flex justify-between"><span>Cetak belakang</span><b>{price.printBack ? rupiah(price.printBack) : "—"}</b></div>
+            <div className="flex justify-between"><span>Cetak depan</span><b>{rupiah(price.printFront)}</b></div>
+            <div className="flex justify-between"><span>Cetak belakang</span><b>{rupiah(price.printBack)}</b></div>
             <div className="flex justify-between"><span>Per pcs × {price.qty}</span><b>{rupiah(price.subtotal)}</b></div>
             {price.discount > 0 && <div className="flex justify-between text-green-700"><span>Diskon {price.discountPercent}%</span><b>−{rupiah(price.discount)}</b></div>}
             <div className="mt-1 flex justify-between border-t border-dashed border-blue-200 pt-2 text-lg"><span>Total</span><b>{rupiah(price.total)}</b></div>
@@ -251,7 +255,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
           {mode === "buyer" ? (
             <button className="btn-primary mt-4 w-full" disabled={price.qty === 0}
               onClick={() => { addToCart(buildItem()); toast("Masuk keranjang"); router.push("/keranjang"); }}>
-              🛒 Masuk Keranjang
+              Masuk Keranjang
             </button>
           ) : (
             <div className="mt-4 grid gap-2">
@@ -268,7 +272,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                     source: "admin_toko", items, shipping: 0, paymentStatus: "Lunas",
                   });
                   setAdminItems([]);
-                  toast(`Pesanan ${order.number} dibuat — faktur ${order.invoiceNumber}`);
+                  toast(`Pesanan ${order.number} dibuat. Faktur ${order.invoiceNumber}.`);
                   router.push("/admin/faktur");
                 }}>
                 Buat Pesanan & Faktur (Pesan lewat Admin)

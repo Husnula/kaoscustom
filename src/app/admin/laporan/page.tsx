@@ -26,7 +26,7 @@ export default function Laporan() {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-black">Laporan</h1>
-        <button className="btn-primary" onClick={exportCsv}>⬇ Ekspor CSV</button>
+        <button className="btn-primary" onClick={exportCsv}>Ekspor CSV</button>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card"><b className="block text-xl">{rupiah(revenue)}</b><span className="text-sm text-slate-500">Nilai pesanan</span></div>
@@ -47,7 +47,8 @@ export default function Laporan() {
           </tbody>
         </table>
         <h2 className="mt-5 font-black">Per sumber pesanan</h2>
-        <p className="mt-1">Online: <b>{state.orders.filter((o) => o.source === "online").length} pesanan</b> • Pesan lewat Admin (Toko): <b>{state.orders.filter((o) => o.source === "admin_toko").length} pesanan</b></p>
+        <p className="mt-1">Online: <b>{state.orders.filter((o) => o.source === "online").length} pesanan</b></p>
+        <p>Pesan lewat Admin (Toko): <b>{state.orders.filter((o) => o.source === "admin_toko").length} pesanan</b></p>
       </div>
     </div>
   );
