@@ -59,16 +59,16 @@ vec3 applyPattern(vec3 col, vec3 p, float mask) {
 vec3 zoneColor(vec3 p) {
   float ax = abs(p.x);
   float syari = uGarment == 4 ? 1.0 : 0.0;
-  // Model polo (uVariant 2) badannya lebih lebar setelah normalisasi
-  // tinggi (torso |x| ~0,51, ujung lengan |x| ~1,10), jadi ambang
-  // lengan digeser agar sisi badan tidak ikut warna lengan.
-  float sleeve = uVariant == 2 ? zss(0.52, 0.68, ax) : zss(0.44, 0.55, ax);
+  // Model polo (uVariant 2) hasil reshape: dada |x| ~0,58, ujung
+  // lengan |x| ~0,88, jadi ambang lengan digeser agar sisi badan
+  // tidak ikut warna lengan.
+  float sleeve = uVariant == 2 ? zss(0.58, 0.72, ax) : zss(0.44, 0.55, ax);
   // Material terpisah model polo: 1 = rib kerah/manset, 2 = kancing,
   // 3 = lining dalam. Kancing tetap krem, lining badan digelapkan.
   if (uMatZone == 2) return vec3(0.97, 0.94, 0.86);
   if (uMatZone == 3) return uBody * 0.45;
   if (uMatZone == 1) {
-    float collarArea = zss(0.30, 0.55, p.y) * (1.0 - zss(0.34, 0.52, ax));
+    float collarArea = zss(0.30, 0.55, p.y) * (1.0 - zss(0.42, 0.60, ax));
     return mix(uCuff, uCollar, collarArea);
   }
   // Kerah: area leher tengah atas. Hoodie: hood di belakang atas.
@@ -296,6 +296,98 @@ function normalizePoloGeometry(geometry: THREE.BufferGeometry, center: THREE.Vec
   geometry.computeBoundingSphere();
 }
 
+/**
+ * Bentuk ulang model polo vinish agar proporsinya seperti foto polo
+ * ghost-mannequin toko (referensi user), bukan aset mentahnya yang
+ * lebar kotak berlengan horizontal seperti sayap (lebar total
+ * 1,16x tinggi). Reshape runtime sesudah normalisasi, tanpa
+ * mengganti file GLB:
+ * - badan diberi taper (dada x1,10, pinggang x1,01, hem x1,06 dari
+ *   torso |x| 0,53) dan volume z, bahu diturunkan halus;
+ * - lengan dirotasi turun 16 derajat mengelilingi pivot bahu
+ *   (±0,50, 0,62) dengan bobot smoothstep lebar agar pangkal lengan
+ *   tidak sobek, dipendekkan 15% dan ditaper ketebalannya ke manset;
+ * - flap kerah rib depan dilebarkan dan ujungnya diturunkan, placket
+ *   dilebarkan, kancing diperbesar 1,85x tetap di tengah.
+ * Hasil akhir bounds x ±0,88, y ±0,95 (lebar total 0,92x tinggi),
+ * terverifikasi render proyeksi geometri depan/45/belakang.
+ * materialName membedakan rib kerah/manset, placket pique, kancing.
+ */
+function reshapePoloGeometry(geometry: THREE.BufferGeometry, materialName: string) {
+  if (geometry.userData.poloReshaped) return;
+  geometry.userData.poloReshaped = true;
+  const ss = (a: number, b: number, x: number) => {
+    const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const isRib = /rib/i.test(materialName);
+  const isButton = /button/i.test(materialName);
+  const isPiqueOuter = /pique/i.test(materialName) && !/_in$/i.test(materialName);
+  const pos = geometry.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const ox = pos.getX(i), oy = pos.getY(i), oz = pos.getZ(i);
+    const ax = Math.abs(ox);
+    const sign = ox < 0 ? -1 : 1;
+    let x = ox, y = oy, z = oz;
+    // Badan taper + volume ghost-mannequin.
+    const torso = 1 - ss(0.5, 0.68, ax);
+    const fx = oy < -0.35
+      ? THREE.MathUtils.lerp(1.06, 1.01, (oy + 0.95) / 0.6)
+      : oy < 0.25
+        ? THREE.MathUtils.lerp(1.01, 1.1, (oy + 0.35) / 0.6)
+        : oy < 0.6
+          ? THREE.MathUtils.lerp(1.1, 1.03, (oy - 0.25) / 0.35)
+          : THREE.MathUtils.lerp(1.03, 0.97, (oy - 0.6) / 0.35);
+    x *= 1 + (fx - 1) * torso;
+    z *= 1 + 0.13 * torso;
+    // Bahu menurun natural (kerah rib tidak ikut).
+    if (!isRib) y -= 0.045 * ss(0.3, 0.52, ax) * (1 - ss(0.52, 0.7, ax)) * ss(0.62, 0.82, oy);
+    // Lengan: rotasi turun + pendekkan + taper, transisi halus.
+    const w = ss(0.42, 0.8, ax) * (1 - ss(0.7, 0.88, oy));
+    if (w > 0) {
+      const px = sign * 0.5, py = 0.62;
+      const ang = -sign * THREE.MathUtils.degToRad(16) * w;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const dx = x - px, dy = y - py;
+      const shrink = 1 - 0.15 * w;
+      x = px + (dx * ca - dy * sa) * shrink;
+      y = py + (dx * sa + dy * ca) * shrink;
+      const t = THREE.MathUtils.clamp((ax - 0.5) / 0.6, 0, 1);
+      z *= 1 - 0.24 * w * t;
+      y += 0.04 * w * t;
+    }
+    if (isRib) {
+      // Flap kerah depan: lebarkan, ujung turun, dorong keluar.
+      const front = ss(0.66, 0.76, oy) * (1 - ss(0.4, 0.52, ax)) * ss(-0.02, 0.08, oz);
+      const back = ss(0.7, 0.8, oy) * (1 - ss(0.4, 0.52, ax)) * (1 - ss(-0.08, 0, oz));
+      x *= 1 + 0.16 * front + 0.08 * back;
+      const tip = ss(0.1, 0.3, ax) * (1 - ss(0.34, 0.46, ax));
+      y -= 0.07 * front * tip + 0.02 * front;
+      z += 0.03 * front - 0.015 * back;
+      // Strip placket rib: lebarkan dan majukan.
+      const pw = (1 - ss(0.05, 0.13, ax)) * ss(0.35, 0.45, oy) * (1 - ss(0.72, 0.82, oy)) * (oz > 0.12 ? 1 : 0);
+      x *= 1 + 1.1 * pw;
+      z += 0.02 * pw;
+    }
+    if (isPiqueOuter) {
+      const pw = (1 - ss(0.04, 0.11, ax)) * ss(0.35, 0.45, oy) * (1 - ss(0.7, 0.8, oy)) * (oz > 0.18 ? 1 : 0);
+      x *= 1 + pw;
+      z += 0.018 * pw;
+    }
+    if (isButton) {
+      x *= 1.85;
+      const cen = oy < 0.55 ? 0.47 : 0.63;
+      y = cen + (y - cen) * 1.85;
+      z = 0.315 + (z - 0.3) * 1.5;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  pos.needsUpdate = true;
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+}
+
 /** Preview 3D: GLB dari /models + desain sebagai tekstur canvas pada patch
  *  permukaan dada/punggung (seperti prototype), sehingga desain mengikuti
  *  putaran kaos. Zoom: roda mouse, pinch dua jari, tombol +/-.
@@ -482,7 +574,11 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
           const nScale = 1.9 / rawSize.y;
           model.traverse((o) => {
             const mesh = o as THREE.Mesh;
-            if (mesh.isMesh) normalizePoloGeometry(mesh.geometry, rawCenter, nScale);
+            if (mesh.isMesh) {
+              normalizePoloGeometry(mesh.geometry, rawCenter, nScale);
+              const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+              reshapePoloGeometry(mesh.geometry, mat?.name ?? "");
+            }
           });
         }
         if (garment === "kaos_syari") {
