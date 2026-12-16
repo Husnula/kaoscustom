@@ -27,6 +27,20 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(38, mount.clientWidth / Math.max(1, mount.clientHeight), 0.1, 100);
     camera.position.set(0, 0.1, 4.6);
+    // Jarak kamera dihitung dari dimensi model agar pas di semua aspek wadah:
+    // lebar efektif memakai sisi terlebar (termasuk saat model diputar).
+    let fitH = 2.55;
+    let fitW = 2.55;
+    const fitCamera = () => {
+      const aspect = mount.clientWidth / Math.max(1, mount.clientHeight);
+      const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      const distH = fitH / 2 / vTan;
+      const distW = fitW / 2 / (vTan * aspect);
+      camera.position.set(0, 0.1, THREE.MathUtils.clamp(Math.max(distH, distW) * 1.14, 3, 14));
+      camera.aspect = aspect;
+      camera.updateProjectionMatrix();
+    };
+    fitCamera();
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
@@ -47,6 +61,9 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         const size = box.getSize(new THREE.Vector3());
         const center = box.getCenter(new THREE.Vector3());
         const scale = 2.55 / Math.max(size.x, size.y, size.z);
+        fitH = size.y * scale;
+        fitW = Math.max(size.x, size.z) * scale;
+        fitCamera();
         model.scale.setScalar(scale);
         model.position.set(-center.x * scale, -center.y * scale, -center.z * scale);
         matsRef.current = [];
@@ -74,8 +91,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     const tick = () => { if (visible) renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
     tick();
     const onResize = () => {
-      camera.aspect = mount.clientWidth / Math.max(1, mount.clientHeight);
-      camera.updateProjectionMatrix();
+      fitCamera();
       renderer.setSize(mount.clientWidth, mount.clientHeight);
     };
     window.addEventListener("resize", onResize);
