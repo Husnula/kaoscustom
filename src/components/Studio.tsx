@@ -22,11 +22,12 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const [angle, setAngle] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [tab, setTab] = useState<"model" | "gambar" | "teks" | "layer" | "ukuran">("model");
+  // Default bersih seperti prototype: SATU elemen desain tengah (ikon + teks
+  // dalam layer yang sama), tanpa logo/teks bawaan lain yang bertumpuk.
   const [layers, setLayers] = useState<DesignLayer[]>([
-    { id: uid(), side: "front", kind: "template", icon: "⭐", text: "", color: "#ffffff", preset: "dada_kiri", x: 38, y: 30, scale: 0.5, rotation: 0, visible: true },
-    { id: uid(), side: "front", kind: "text", text: "KELAS 12 IPA 1", color: "#ffffff", preset: "tengah_depan", x: 50, y: 50, scale: 1, rotation: 0, visible: true },
+    { id: uid(), side: "front", kind: "template", icon: "🎓", text: "KELAS 12 IPA 1", color: "#ffffff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true },
   ]);
-  const [activeLayer, setActiveLayer] = useState<string>(layers[1].id);
+  const [activeLayer, setActiveLayer] = useState<string>(layers[0].id);
   const [sizeMatrix, setSizeMatrix] = useState<Record<Size, number>>({ S: 0, M: 0, L: 1, XL: 0, XXL: 0 });
   const [walkin, setWalkin] = useState({ name: "", wa: "" });
   const [present, setPresent] = useState(false);
@@ -63,6 +64,30 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
       color: "#ffffff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true, ...extra,
     };
     setLayers((ls) => [...ls, l]); setActiveLayer(l.id); setTab("layer");
+  };
+  // Template MENGGANTI elemen tengah yang ada (bukan menumpuk layer baru di
+  // posisi yang sama — itu penyebab teks dobel bertumpang tindih).
+  const applyTemplate = (icon: string, text: string) => {
+    const existing = layers.find((l) => l.side === "front" && (l.preset === "tengah_depan" || l.kind === "template"));
+    if (existing) {
+      patchLayer(existing.id, { kind: "template", icon, text, image: undefined, side: "front", preset: "tengah_depan", x: 50, y: 48, scale: 1, visible: true });
+      setActiveLayer(existing.id);
+    } else {
+      addLayer("template", { icon, text });
+      return;
+    }
+    setAngle(0); setZoom(1); setTab("layer");
+  };
+  // Upload logo mengganti logo dada yang sudah ada bila ada; logo baru
+  // ditaruh kecil proporsional di Dada Kiri (ukuran diatur preview per preset).
+  const applyUpload = (image: string) => {
+    const existing = layers.find((l) => l.kind === "image");
+    if (existing) {
+      patchLayer(existing.id, { image, visible: true });
+      setActiveLayer(existing.id); setTab("layer");
+    } else {
+      addLayer("image", { image, preset: "dada_kiri", x: 34, y: 30, scale: 1 });
+    }
   };
   const buildItem = (): CartItem => ({
     id: uid(), productId: product.id, productName: product.name, garment: product.garment,
@@ -166,7 +191,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                 onChange={(e) => {
                   const f = e.target.files?.[0]; if (!f) return;
                   const r = new FileReader();
-                  r.onload = () => addLayer("image", { image: String(r.result), preset: "dada_kiri", x: 38, y: 30, scale: 0.55 });
+                  r.onload = () => applyUpload(String(r.result));
                   r.readAsDataURL(f);
                 }} />
               <p className="mt-2 text-sm text-slate-500">Disarankan PNG transparan. Logo baru otomatis ditaruh di Dada Kiri, bisa dipindah lewat preset.</p>
@@ -174,7 +199,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <div className="grid grid-cols-3 gap-2">
                 {state.templates.filter((t) => t.active).map((t) => (
                   <button key={t.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 font-extrabold"
-                    onClick={() => addLayer("template", { icon: t.icon, text: t.text })}>
+                    onClick={() => applyTemplate(t.icon, t.text)}>
                     <span className="block text-3xl">{t.icon}</span>{t.name}
                   </button>
                 ))}

@@ -36,7 +36,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       const vTan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
       const distH = fitH / 2 / vTan;
       const distW = fitW / 2 / (vTan * aspect);
-      camera.position.set(0, 0.1, THREE.MathUtils.clamp(Math.max(distH, distW) * 1.14, 3, 14));
+      camera.position.set(0, 0.1, THREE.MathUtils.clamp(Math.max(distH, distW) * 1.05, 3, 14));
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     };
@@ -129,25 +129,45 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       {!loaded && !failed && (
         <div className="absolute inset-0 grid place-items-center text-sm font-bold text-slate-500">Menyiapkan preview 3D…</div>
       )}
-      {/* Lapisan desain di atas model */}
-      <div className="pointer-events-none absolute inset-0" style={{ transform: `scaleX(${squeeze})` }}>
-        {layers.filter((l) => l.visible && l.side === side).map((l) => (
-          <div
-            key={l.id}
-            className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center text-center"
-            style={{ left: `${l.x}%`, top: `${l.y}%`, transform: `translate(-50%,-50%) scale(${l.scale}) rotate(${l.rotation}deg)`, width: 170 }}
-          >
-            {l.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={l.image} alt="Desain" className="max-h-36 max-w-full object-contain" />
-            ) : l.icon ? <div className="text-5xl leading-none">{l.icon}</div> : null}
-            {l.text && (
-              <div className="font-black uppercase leading-tight tracking-wide" style={{ color: l.color, fontSize: 22, textShadow: "0 1px 8px rgba(0,0,0,.18)" }}>
-                {l.text}
-              </div>
-            )}
-          </div>
-        ))}
+      {/* Lapisan desain: koordinat layer adalah ruang pakaian (0–100 melintasi
+          badan), jadi overlay dibatasi kotak seukuran pakaian di tengah kartu —
+          bukan seluruh kartu — agar preset dada/tengah/bawah akurat di badan. */}
+      <div
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[92%] w-[min(66%,360px)]"
+        style={{ transform: `translate(-50%,-50%) scaleX(${squeeze})` }}
+      >
+        {layers.filter((l) => l.visible && l.side === side).map((l) => {
+          const chest = l.preset === "dada_kiri" || l.preset === "dada_kanan";
+          const bottom = l.preset === "bawah_kiri" || l.preset === "bawah_kanan";
+          const width = l.image ? (chest ? 64 : bottom ? 92 : 140) : chest ? 84 : bottom ? 120 : 168;
+          return (
+            <div
+              key={l.id}
+              className="absolute flex flex-col items-center text-center"
+              style={{ left: `${l.x}%`, top: `${l.y}%`, transform: `translate(-50%,-50%) scale(${l.scale}) rotate(${l.rotation}deg)`, width }}
+            >
+              {l.image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={l.image}
+                  alt="Desain"
+                  className="w-full object-contain"
+                  style={{ height: "auto", maxHeight: chest ? 64 : bottom ? 96 : 150 }}
+                />
+              ) : l.icon ? (
+                <div className={`${l.text ? "text-4xl" : "text-5xl"} leading-none`}>{l.icon}</div>
+              ) : null}
+              {l.text && (
+                <div
+                  className="font-black uppercase leading-tight tracking-wide"
+                  style={{ color: l.color, fontSize: chest ? 13 : 20, textShadow: "0 1px 8px rgba(0,0,0,.18)", textWrap: "balance" }}
+                >
+                  {l.text}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
       {layers.length > 0 && (
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-brand">

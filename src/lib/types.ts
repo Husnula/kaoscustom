@@ -56,13 +56,16 @@ export const SIZE_GUIDE: Record<Size, string> = {
   L: "Lebar 54 cm, panjang 72 cm", XL: "Lebar 57 cm, panjang 74 cm",
   XXL: "Lebar 60 cm, panjang 76 cm",
 };
+// Koordinat preset dalam ruang pakaian (0–100 melintasi badan), dirender
+// GarmentPreview di dalam kotak seukuran pakaian. Skala 1 = ukuran wajar
+// untuk preset tersebut (lebar elemen diatur per preset di preview).
 export const PRESETS: { id: Preset; label: string; side: Side; x: number; y: number; scale: number }[] = [
-  { id: "dada_kiri", label: "Dada Kiri", side: "front", x: 38, y: 30, scale: 0.5 },
-  { id: "dada_kanan", label: "Dada Kanan", side: "front", x: 62, y: 30, scale: 0.5 },
+  { id: "dada_kiri", label: "Dada Kiri", side: "front", x: 34, y: 30, scale: 1 },
+  { id: "dada_kanan", label: "Dada Kanan", side: "front", x: 66, y: 30, scale: 1 },
   { id: "tengah_depan", label: "Tengah Depan", side: "front", x: 50, y: 48, scale: 1 },
-  { id: "bawah_kiri", label: "Bawah Kiri", side: "front", x: 36, y: 74, scale: 0.75 },
-  { id: "bawah_kanan", label: "Bawah Kanan", side: "front", x: 64, y: 74, scale: 0.75 },
+  { id: "bawah_kiri", label: "Bawah Kiri", side: "front", x: 33, y: 74, scale: 1 },
+  { id: "bawah_kanan", label: "Bawah Kanan", side: "front", x: 67, y: 74, scale: 1 },
   { id: "belakang_tengah", label: "Belakang Tengah", side: "back", x: 50, y: 45, scale: 1 },
-  { id: "belakang_atas", label: "Belakang Atas", side: "back", x: 50, y: 26, scale: 0.7 },
+  { id: "belakang_atas", label: "Belakang Atas", side: "back", x: 50, y: 26, scale: 0.85 },
 ];
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

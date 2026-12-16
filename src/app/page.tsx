@@ -45,8 +45,7 @@ export default function Home() {
         </div>
         <GarmentPreview garment="kaos_pendek" colorHex="#173f7a" angle={angle} onAngle={setAngle} heightClass="h-[420px]"
           layers={[
-            { id: "h1", side: "front", kind: "template", icon: "⭐", color: "#fff", preset: "dada_kiri", x: 38, y: 30, scale: 0.5, rotation: 0, visible: true },
-            { id: "h2", side: "front", kind: "text", text: "KELAS 12 IPA 1", color: "#fff", preset: "tengah_depan", x: 50, y: 50, scale: 1, rotation: 0, visible: true },
+            { id: "h1", side: "front", kind: "template", icon: "🎓", text: "KELAS 12 IPA 1", color: "#fff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true },
           ]} />
       </section>
 
