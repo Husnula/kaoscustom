@@ -1,13 +1,13 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import GarmentPreview from "./GarmentPreview";
 import { useStore } from "@/lib/store";
 import { errorText } from "@/lib/db";
 import { calcItemPrice, rupiah } from "@/lib/pricing";
-import type { CartItem, DesignLayer, DesignTemplate, GarmentType, Preset, Size } from "@/lib/types";
+import type { CartItem, CollarType, DesignLayer, DesignTemplate, GarmentType, PatternType, Preset, Size, ZoneColors } from "@/lib/types";
 import { artUriById } from "@/lib/template-art";
-import { GARMENT_LABEL, PRESETS, SIZES, SIZE_GUIDE, uid } from "@/lib/types";
+import { COLLAR_LABEL, GARMENT_LABEL, PATTERN_LABEL, PRESETS, SIZES, SIZE_GUIDE, uid } from "@/lib/types";
 
 const ANGLES: [string, number, number][] = [["Depan", 0, 1], ["Belakang", 180, 1], ["Kiri", -55, 1], ["Kanan", 55, 1], ["Detail", 0, 1.4]];
 
@@ -22,7 +22,17 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const [hexInput, setHexInput] = useState("#173f7a");
   const [angle, setAngle] = useState(0);
   const [zoom, setZoom] = useState(1);
-  const [tab, setTab] = useState<"model" | "gambar" | "teks" | "layer" | "ukuran">("model");
+  const [tab, setTab] = useState<"model" | "zona" | "gambar" | "teks" | "layer" | "ukuran">("model");
+  // Kit creator ringkas: warna per zona, pola dasar, pilihan kerah,
+  // mode Texture 2D, unduh snapshot PNG.
+  const [zoneColors, setZoneColors] = useState<ZoneColors>({
+    body: "#173f7a", sleeves: "#173f7a", collar: "#173f7a", cuff: "#173f7a",
+  });
+  const [pattern, setPattern] = useState<PatternType>("polos");
+  const [patternColor, setPatternColor] = useState("#ffffff");
+  const [collar, setCollar] = useState<CollarType>("crew");
+  const [viewMode, setViewMode] = useState<"3d" | "texture">("3d");
+  const snapshotRef = useRef<(() => void) | null>(null);
   // Default bersih: SATU elemen artwork template tengah (ilustrasi +
   // lettering jadi satu gambar), tanpa elemen bawaan lain yang bertumpuk.
   const [layers, setLayers] = useState<DesignLayer[]>([
@@ -94,9 +104,15 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
       addLayer("image", { image, preset: "dada_kiri", x: 66, y: 30, scale: 1 });
     }
   };
+  const effectiveCollar: CollarType =
+    product.garment === "kaos_syari" ? "mandarin" : product.garment === "hoodie" ? "hood" : collar;
+  const designSummary =
+    `Zona badan ${zoneColors.body} lengan ${zoneColors.sleeves} kerah ${zoneColors.collar} manset ${zoneColors.cuff}` +
+    `, pola ${PATTERN_LABEL[pattern]}${pattern !== "polos" ? ` ${patternColor}` : ""}, kerah ${COLLAR_LABEL[effectiveCollar]}`;
   const buildItem = (): CartItem => ({
     id: uid(), productId: product.id, productName: product.name, garment: product.garment,
     colorName, colorHex, sizeMatrix, qty: price.qty, unitPrice: price.unit, total: price.total, layers,
+    zoneColors, pattern, patternColor, collar: effectiveCollar, designSummary,
   });
   const garments = [...new Set(activeProducts.map((p) => p.garment))] as GarmentType[];
 
@@ -115,7 +131,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div>
-          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea heightClass={present ? "h-[520px]" : "h-[390px]"} />
+          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea heightClass={present ? "h-[520px]" : "h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={collar} viewMode={viewMode} snapshotRef={snapshotRef} />
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {ANGLES.map(([label, a, z]) => (
               <button key={label} className={`chip ${angle === a && zoom === z ? "chip-active" : ""}`} onClick={() => { setAngle(a); setZoom(z); }}>{label}</button>
@@ -124,10 +140,21 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <button className="chip" onClick={() => setPresent(!present)}>{present ? "Keluar Presentasi" : "Mode Presentasi"}</button>
             )}
           </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button className={`chip ${viewMode === "3d" ? "chip-active" : ""}`} onClick={() => setViewMode("3d")}>Mode 3D</button>
+            <button className={`chip ${viewMode === "texture" ? "chip-active" : ""}`} onClick={() => setViewMode("texture")}>Mode Texture</button>
+            <button className="chip" onClick={() => {
+              setViewMode("3d");
+              // Beri satu frame agar canvas 3D tampil sebelum capture.
+              requestAnimationFrame(() => snapshotRef.current?.());
+              toast("Preview PNG diunduh");
+            }}>Unduh Preview</button>
+          </div>
           <p className="mt-2 text-sm text-slate-500">Garis putus-putus adalah batas area cetak. Seret untuk memutar 360°, roda mouse / pinch / tombol + − untuk zoom.</p>
           <div className="mt-2 text-sm text-slate-600">
             <div><b className="text-ink">{product.name}</b></div>
             <div>{GARMENT_LABEL[product.garment]}, warna {colorName}, {price.qty} pcs</div>
+            <div className="text-xs">{designSummary}</div>
             {product.garment === "kaos_syari" && <div>Saran penempatan untuk kaos syar'i: Bawah Kanan atau Bawah Kiri.</div>}
             {product.garment === "hoodie" && <div>Desain depan ditaruh di atas kantong kangaroo.</div>}
           </div>
@@ -135,9 +162,9 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
         </div>
 
         <div className="card">
-          <div className="mb-4 grid grid-cols-5 gap-1.5">
-            {([["model", "Model"], ["gambar", "Gambar"], ["teks", "Teks"], ["layer", "Layer"], ["ukuran", "Ukuran"]] as const).map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)} className={`min-h-11 rounded-xl text-[13px] font-extrabold ${tab === id ? "bg-brand text-white" : "bg-slate-100"}`}>{label}</button>
+          <div className="mb-4 grid grid-cols-6 gap-1.5">
+            {([["model", "Model"], ["zona", "Zona"], ["gambar", "Gambar"], ["teks", "Teks"], ["layer", "Layer"], ["ukuran", "Ukuran"]] as const).map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`min-h-11 rounded-xl text-xs font-extrabold ${tab === id ? "bg-brand text-white" : "bg-slate-100"}`}>{label}</button>
             ))}
           </div>
 
@@ -168,7 +195,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <label className="label">Pilih warna pakaian</label>
               <div className="flex flex-wrap gap-2">
                 {state.colors.filter((c) => c.active).map((c) => (
-                  <button key={c.id} onClick={() => { setColorName(c.name); setColorHex(c.hex); setHexInput(c.hex); }}
+                  <button key={c.id} onClick={() => { setColorName(c.name); setColorHex(c.hex); setHexInput(c.hex); setZoneColors({ body: c.hex, sleeves: c.hex, collar: c.hex, cuff: c.hex }); }}
                     className={`flex w-[68px] flex-col items-center gap-1 rounded-2xl border p-2 text-[11px] font-bold ${colorHex === c.hex ? "border-brand bg-brand-soft" : "border-slate-200"}`}>
                     <span className="h-9 w-9 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style={{ background: c.hex }} />
                     {c.name}
@@ -178,15 +205,88 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               <label className="label">Warna custom (hex)</label>
               <div className="flex items-center gap-2">
                 <input type="color" value={colorHex} className="h-12 w-14 cursor-pointer rounded-xl border border-slate-300 bg-white p-1"
-                  onChange={(e) => { setColorHex(e.target.value); setHexInput(e.target.value); setColorName(e.target.value.toUpperCase()); }} />
+                  onChange={(e) => { setColorHex(e.target.value); setHexInput(e.target.value); setColorName(e.target.value.toUpperCase()); setZoneColors({ body: e.target.value, sleeves: e.target.value, collar: e.target.value, cuff: e.target.value }); }} />
                 <input className="input flex-1 uppercase" value={hexInput} onChange={(e) => setHexInput(e.target.value)} placeholder="#4287F5" />
                 <button className="btn-primary" onClick={() => {
                   if (/^#[0-9A-Fa-f]{6}$/.test(hexInput.trim())) {
-                    setColorHex(hexInput.trim()); setColorName(hexInput.trim().toUpperCase()); toast("Warna custom diterapkan");
+                    setColorHex(hexInput.trim()); setColorName(hexInput.trim().toUpperCase()); setZoneColors({ body: hexInput.trim(), sleeves: hexInput.trim(), collar: hexInput.trim(), cuff: hexInput.trim() }); toast("Warna custom diterapkan");
                   } else toast("Kode hex tidak valid, contoh #4287F5");
                 }}>Terapkan</button>
               </div>
               <p className="mt-2 text-xs text-slate-500">Warna di luar palet stok perlu konfirmasi ketersediaan kain oleh admin. Warna layar bisa sedikit berbeda dari kain asli.</p>
+            </div>
+          )}
+
+
+          {tab === "zona" && (
+            <div>
+              <p className="text-sm text-slate-500">Warna tiap bagian pakaian bisa beda. Pilih dari palet atau kode hex.</p>
+              {([
+                ["body", "Badan"],
+                ["sleeves", "Lengan"],
+                ["collar", product.garment === "hoodie" ? "Hood & Kerah" : "Kerah"],
+                ["cuff", product.garment === "hoodie" ? "Manset, Hem & Kantong" : "Manset & Hem"],
+              ] as [keyof ZoneColors, string][]).map(([key, label]) => (
+                <div key={key}>
+                  <label className="label">{label}</label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {state.colors.filter((c) => c.active).map((c) => (
+                      <button key={c.id} aria-label={`${label} ${c.name}`} title={c.name}
+                        onClick={() => setZoneColors({ ...zoneColors, [key]: c.hex })}
+                        className={`h-9 w-9 rounded-full border-2 border-white shadow ring-1 ${zoneColors[key] === c.hex ? "ring-4 ring-brand" : "ring-slate-300"}`}
+                        style={{ background: c.hex }} />
+                    ))}
+                    <input type="color" aria-label={`Hex ${label}`} value={zoneColors[key]}
+                      className="h-10 w-12 cursor-pointer rounded-xl border border-slate-300 bg-white p-1"
+                      onChange={(e) => setZoneColors({ ...zoneColors, [key]: e.target.value })} />
+                    <span className="text-xs font-bold uppercase text-slate-500">{zoneColors[key]}</span>
+                  </div>
+                </div>
+              ))}
+
+              <label className="label">Pola dasar badan</label>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {(Object.keys(PATTERN_LABEL) as PatternType[]).map((pt) => (
+                  <button key={pt} onClick={() => setPattern(pt)}
+                    className={`min-h-11 rounded-2xl border px-2 text-[13px] font-extrabold ${pattern === pt ? "border-brand bg-brand text-white" : "border-slate-200 bg-slate-50"}`}>
+                    {PATTERN_LABEL[pt]}
+                  </button>
+                ))}
+              </div>
+              {pattern !== "polos" && (
+                <>
+                  <label className="label">Warna pola</label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {state.colors.filter((c) => c.active).map((c) => (
+                      <button key={c.id} aria-label={`Pola ${c.name}`} title={c.name}
+                        onClick={() => setPatternColor(c.hex)}
+                        className={`h-9 w-9 rounded-full border-2 border-white shadow ring-1 ${patternColor === c.hex ? "ring-4 ring-brand" : "ring-slate-300"}`}
+                        style={{ background: c.hex }} />
+                    ))}
+                    <input type="color" aria-label="Hex warna pola" value={patternColor}
+                      className="h-10 w-12 cursor-pointer rounded-xl border border-slate-300 bg-white p-1"
+                      onChange={(e) => setPatternColor(e.target.value)} />
+                    <span className="text-xs font-bold uppercase text-slate-500">{patternColor}</span>
+                  </div>
+                </>
+              )}
+
+              <label className="label">Pilihan kerah</label>
+              {product.garment === "kaos_syari" ? (
+                <p className="text-sm text-slate-600">Kaos syar'i memakai kerah mandarin tertutup.</p>
+              ) : product.garment === "hoodie" ? (
+                <p className="text-sm text-slate-600">Hoodie memakai hood bawaan, warna hood diatur di zona Hood &amp; Kerah.</p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  {(["crew", "vneck", "polo"] as CollarType[]).map((ct) => (
+                    <button key={ct} onClick={() => setCollar(ct)}
+                      className={`min-h-11 rounded-2xl border px-2 text-[13px] font-extrabold ${collar === ct ? "border-brand bg-brand text-white" : "border-slate-200 bg-slate-50"}`}>
+                      {COLLAR_LABEL[ct]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="mt-3 text-xs text-slate-500">Pilihan zona, pola, dan kerah ikut tercatat di ringkasan pesanan untuk produksi.</p>
             </div>
           )}
 
@@ -250,6 +350,8 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                     </button>
                     <button className="chip" onClick={() => patchLayer(l.id, { visible: !l.visible })}>{l.visible ? "Sembunyikan" : "Tampilkan"}</button>
                     <button className="chip" disabled={i === 0} onClick={() => { const ls = [...layers]; [ls[i - 1], ls[i]] = [ls[i], ls[i - 1]]; setLayers(ls); }}>↑</button>
+                    <button className="chip" disabled={i === layers.length - 1} onClick={() => { const ls = [...layers]; [ls[i + 1], ls[i]] = [ls[i], ls[i + 1]]; setLayers(ls); }}>↓</button>
+                    <button className="chip" onClick={() => { const copy = { ...l, id: uid(), label: l.label ? `${l.label} (salinan)` : l.label }; setLayers([...layers.slice(0, i + 1), copy, ...layers.slice(i + 1)]); setActiveLayer(copy.id); }}>Duplikat</button>
                     <button className="chip" onClick={() => setLayers(layers.filter((x) => x.id !== l.id))}>Hapus</button>
                   </div>
                 ))}

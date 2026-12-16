@@ -2,14 +2,91 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import type { DesignLayer, GarmentType, Side } from "@/lib/types";
+import type { CollarType, DesignLayer, GarmentType, PatternType, Side, ZoneColors } from "@/lib/types";
 import { MODEL_FILE } from "@/lib/types";
 
 interface Props {
   garment: GarmentType; colorHex: string; layers: DesignLayer[];
   angle: number; zoom?: number; onAngle?: (a: number) => void;
   onZoom?: (z: number) => void; showPrintArea?: boolean; heightClass?: string;
+  /** Warna per zona + pola + kerah (kit creator ringkas). Kosong = semua
+   *  zona mengikuti colorHex, pola polos, kerah bawaan model. */
+  zoneColors?: ZoneColors; pattern?: PatternType; patternColor?: string;
+  collar?: CollarType;
+  /** "texture" menampilkan pola 2D datar depan/belakang. */
+  viewMode?: "3d" | "texture";
+  /** Studio mengisi ref ini untuk tombol Unduh Preview (PNG). */
+  snapshotRef?: { current: (() => void) | null };
 }
+
+const GARMENT_INDEX: Record<GarmentType, number> = {
+  kaos_pendek: 0, kaos_panjang: 1, sweater: 2, hoodie: 3, kaos_syari: 4,
+};
+const PATTERN_INDEX: Record<PatternType, number> = {
+  polos: 0, garis_horizontal: 1, garis_vertikal: 2, blok: 3, gradasi: 4, titik: 5, bintang: 6,
+};
+
+/* Zona warna prosedural: model CC0 satu material tanpa UV atlas/zona,
+ * jadi badan/lengan/kerah/manset diklasifikasikan di fragment shader
+ * dari posisi lokal model ternormalisasi (x ±0,87, y ±0,95; syar'i hasil
+ * reshape y ±1,14). Batas zona dihaluskan smoothstep mengikuti bentuk
+ * pakaian. Pola dasar juga prosedural di badan, di bawah patch desain
+ * sehingga tidak menimpa artwork/logo di dada. */
+const ZONE_GLSL = /* glsl */ `
+uniform vec3 uBody; uniform vec3 uSleeve; uniform vec3 uCollar;
+uniform vec3 uCuff; uniform vec3 uPatternColor;
+uniform int uPattern; uniform int uGarment;
+varying vec3 vLocalPos;
+float zss(float a, float b, float x) { return smoothstep(a, b, x); }
+vec3 applyPattern(vec3 col, vec3 p, float mask) {
+  if (uPattern == 0 || mask <= 0.001) return col;
+  float m = 0.0;
+  if (uPattern == 1) m = step(fract(p.y * 5.0), 0.42);
+  else if (uPattern == 2) m = step(fract(p.x * 5.0), 0.42);
+  else if (uPattern == 3) m = 1.0 - zss(-0.02, 0.10, p.y);
+  else if (uPattern == 4) m = clamp((p.y + 0.95) / 1.9, 0.0, 1.0);
+  else if (uPattern == 5) {
+    vec2 g = fract(vec2(p.x, p.y) * 7.0) - 0.5;
+    m = 1.0 - zss(0.16, 0.22, length(g));
+  } else if (uPattern == 6) {
+    vec2 g = abs(fract(vec2(p.x, p.y) * 5.0) - 0.5);
+    m = 1.0 - zss(0.20, 0.28, g.x + g.y);
+  }
+  float strength = uPattern == 4 ? 0.85 : 0.92;
+  return mix(col, uPatternColor, clamp(m, 0.0, 1.0) * mask * strength);
+}
+vec3 zoneColor(vec3 p) {
+  float ax = abs(p.x);
+  float syari = uGarment == 4 ? 1.0 : 0.0;
+  float sleeve = zss(0.44, 0.55, ax);
+  // Kerah: area leher tengah atas. Hoodie: hood di belakang atas.
+  float collar = zss(mix(0.68, 0.88, syari), mix(0.80, 1.0, syari), p.y)
+               * (1.0 - zss(0.22, 0.34, ax));
+  if (uGarment == 3) {
+    float hood = zss(0.55, 0.75, p.y) * (1.0 - zss(-0.02, 0.16, p.z))
+               * (1.0 - zss(0.30, 0.44, ax));
+    collar = max(collar, hood);
+  }
+  // Manset: ujung lengan. Hem bawah badan memakai warna manset juga.
+  float cuff = 0.0;
+  if (uGarment == 0) cuff = zss(0.68, 0.78, ax) * zss(0.10, 0.28, p.y);
+  else cuff = sleeve * (1.0 - zss(mix(-0.80, -1.02, syari), mix(-0.66, -0.86, syari), p.y));
+  float hem = (1.0 - zss(mix(-0.90, -1.10, syari), mix(-0.80, -0.98, syari), p.y)) * (1.0 - sleeve);
+  cuff = max(cuff, hem * 0.9);
+  if (uGarment == 3) {
+    // Kantong kangaroo hoodie memakai warna manset.
+    float pocket = zss(0.16, 0.28, p.z) * (1.0 - zss(0.27, 0.36, ax))
+                 * zss(-0.84, -0.72, p.y) * (1.0 - zss(-0.44, -0.32, p.y));
+    cuff = max(cuff, pocket);
+  }
+  vec3 col = uBody;
+  col = mix(col, uSleeve, sleeve);
+  col = applyPattern(col, p, 1.0 - sleeve);
+  col = mix(col, uCuff, clamp(cuff, 0.0, 1.0));
+  col = mix(col, uCollar, clamp(collar, 0.0, 1.0));
+  return col;
+}
+`;
 
 const ZOOM_MIN = 0.7;
 const ZOOM_MAX = 2.4;
@@ -152,37 +229,89 @@ function reshapeSyariGeometry(geometry: THREE.BufferGeometry) {
   geometry.computeBoundingSphere();
 }
 
-/** Kerah tertutup (band mandarin) untuk syar'i, menutup cekungan leher
- *  crew-neck model lengan panjang. Warna mengikuti pilihan buyer. */
-function makeSyariCollar(colorHex: string) {
+/** Band kerah prosedural berwarna zona kerah. Model CC0 tidak punya
+ *  varian kerah, jadi crew/V/polo/mandarin dibangun sebagai geometri
+ *  tambahan yang mengikuti leher model. V-neck berupa pipa mengikuti
+ *  garis V di dada, polo berupa band + placket + dua flap + kancing,
+ *  sehingga terbaca beda dari crew pada render depan. */
+function makeCollar(collar: CollarType, garment: GarmentType, colorHex: string) {
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color(colorHex), roughness: 0.94, metalness: 0,
     side: THREE.DoubleSide,
   });
-  const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.195, 0.225, 0.2, 48, 1, true),
-    material,
-  );
-  band.scale.set(1, 1, 0.72);
-  band.position.set(0, 1.04, -0.04);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.018, 10, 48), material);
-  rim.rotation.x = Math.PI / 2;
-  rim.scale.set(1, 0.72, 1);
-  rim.position.set(0, 1.14, -0.04);
-  const collar = new THREE.Group();
-  collar.add(band, rim);
-  return { collar, material };
+  const group = new THREE.Group();
+  const syari = garment === "kaos_syari";
+  const neckY = syari ? 1.04 : 0.86;
+  const neckR = syari ? 0.195 : 0.205;
+  if (collar === "mandarin" || collar === "crew" || collar === "polo") {
+    const h = collar === "mandarin" ? 0.2 : collar === "polo" ? 0.13 : 0.07;
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(neckR, neckR + 0.03, h, 48, 1, true), material);
+    band.scale.set(1, 1, 0.72);
+    band.position.set(0, neckY, -0.04);
+    group.add(band);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(neckR, collar === "crew" ? 0.028 : 0.018, 10, 48), material);
+    rim.rotation.x = Math.PI / 2;
+    rim.scale.set(1, 0.72, 1);
+    rim.position.set(0, neckY + h / 2, -0.04);
+    group.add(rim);
+  }
+  if (collar === "vneck") {
+    const pts = [
+      new THREE.Vector3(-0.20, 0.90, 0.10), new THREE.Vector3(-0.15, 0.74, 0.24),
+      new THREE.Vector3(0, 0.52, 0.34),
+      new THREE.Vector3(0.15, 0.74, 0.24), new THREE.Vector3(0.20, 0.90, 0.10),
+      new THREE.Vector3(0.19, 0.94, -0.12), new THREE.Vector3(0, 0.96, -0.20),
+      new THREE.Vector3(-0.19, 0.94, -0.12), new THREE.Vector3(-0.20, 0.90, 0.10),
+    ];
+    const tube = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 72, 0.032, 10, false), material);
+    group.add(tube);
+  }
+  if (collar === "polo") {
+    // Placket kancing di dada tengah + dua flap kerah segitiga.
+    const placket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.025), material);
+    placket.position.set(0, 0.62, 0.335);
+    placket.rotation.x = 0.10;
+    group.add(placket);
+    const buttonMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    [0.72, 0.60, 0.48].forEach((y) => {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), buttonMat);
+      b.position.set(0, y, 0.355);
+      group.add(b);
+    });
+    [-1, 1].forEach((sgn) => {
+      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.05, 0.16), material);
+      flap.position.set(sgn * 0.14, 0.83, 0.16);
+      flap.rotation.set(0.5, sgn * -0.45, sgn * 0.35);
+      group.add(flap);
+    });
+  }
+  return { collar: group, material };
 }
 
 /** Preview 3D: GLB dari /models + desain sebagai tekstur canvas pada patch
  *  permukaan dada/punggung (seperti prototype), sehingga desain mengikuti
  *  putaran kaos. Zoom: roda mouse, pinch dua jari, tombol +/-.
  *  Bila model gagal dimuat, fallback ilustrasi SVG + overlay sederhana. */
-export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]" }: Props) {
+export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]", zoneColors, pattern = "polos", patternColor = "#ffffff", collar, viewMode = "3d", snapshotRef }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<THREE.Group | null>(null);
   const matsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const collarMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
+  const modelRef = useRef<THREE.Object3D | null>(null);
+  const collarGroupRef = useRef<THREE.Group | null>(null);
+  const renderRef = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null>(null);
+  const uniformsRef = useRef({
+    uBody: { value: new THREE.Color(colorHex) },
+    uSleeve: { value: new THREE.Color(colorHex) },
+    uCollar: { value: new THREE.Color(colorHex) },
+    uCuff: { value: new THREE.Color(colorHex) },
+    uPatternColor: { value: new THREE.Color(patternColor) },
+    uPattern: { value: PATTERN_INDEX[pattern] },
+    uGarment: { value: GARMENT_INDEX[garment] },
+  });
   const planesRef = useRef<Record<Side, DesignPlane> | null>(null);
   const imageCache = useRef(new Map<string, HTMLImageElement>());
   const [loaded, setLoaded] = useState(false);
@@ -318,6 +447,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(2.5, 3, 4); scene.add(key);
     const fill = new THREE.DirectionalLight(0xdbeafe, 0.8); fill.position.set(-3, 1, 2); scene.add(fill);
     const group = new THREE.Group(); scene.add(group); groupRef.current = group;
+    renderRef.current = { renderer, scene, camera };
     const planes: Record<Side, DesignPlane> = { front: makeDesignPlane(), back: makeDesignPlane() };
     planesRef.current = planes;
 
@@ -365,18 +495,26 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
                 std.roughness = 0.94;
                 std.normalScale?.set(0.65, 0.65);
                 std.side = THREE.DoubleSide;
+                /* Warna zona/pola prosedural via shader; diffuse dasar
+                 * putih karena warna final dihitung zoneColor(). */
+                std.color.set("#ffffff");
+                std.onBeforeCompile = (shader) => {
+                  Object.assign(shader.uniforms, uniformsRef.current);
+                  shader.vertexShader = shader.vertexShader
+                    .replace("#include <common>", "#include <common>\nvarying vec3 vLocalPos;")
+                    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLocalPos = position;");
+                  shader.fragmentShader = shader.fragmentShader
+                    .replace("#include <common>", "#include <common>\n" + ZONE_GLSL)
+                    .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = zoneColor(vLocalPos);");
+                };
+                std.customProgramCacheKey = () => "zone-pattern-v1";
                 std.needsUpdate = true;
                 matsRef.current.push(std);
-                std.color.set(colorHex);
               }
             });
           }
         });
-        if (garment === "kaos_syari") {
-          const { collar, material } = makeSyariCollar(colorHex);
-          matsRef.current.push(material);
-          model.add(collar);
-        }
+        modelRef.current = model;
         if (bodyMesh) {
           const bm = bodyMesh as THREE.Mesh;
           if (!bm.geometry.attributes.normal) bm.geometry.computeVertexNormals();
@@ -410,12 +548,65 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       disposed = true; cancelAnimationFrame(raf); io.disconnect();
       window.removeEventListener("resize", onResize);
       renderer.dispose(); mount.removeChild(renderer.domElement);
-      groupRef.current = null; matsRef.current = []; planesRef.current = null;
+      groupRef.current = null; matsRef.current = []; collarMatsRef.current = [];
+      modelRef.current = null; collarGroupRef.current = null;
+      renderRef.current = null; planesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [garment]);
 
-  useEffect(() => { matsRef.current.forEach((m) => m.color.set(colorHex)); }, [colorHex, loaded]);
+  // Zona/pola: update uniform bersama, tanpa rebuild material/model.
+  useEffect(() => {
+    const u = uniformsRef.current;
+    u.uBody.value.set(zoneColors?.body ?? colorHex);
+    u.uSleeve.value.set(zoneColors?.sleeves ?? colorHex);
+    u.uCollar.value.set(zoneColors?.collar ?? colorHex);
+    u.uCuff.value.set(zoneColors?.cuff ?? colorHex);
+    u.uPatternColor.value.set(patternColor);
+    u.uPattern.value = PATTERN_INDEX[pattern];
+    u.uGarment.value = GARMENT_INDEX[garment];
+    collarMatsRef.current.forEach((m) => m.color.set(zoneColors?.collar ?? colorHex));
+  }, [zoneColors, pattern, patternColor, garment, colorHex, loaded]);
+
+  // Kerah prosedural dibangun ulang saat jenis kerah/pakaian berubah.
+  // Syar'i selalu mandarin tertutup, hoodie tanpa band (hood bawaan).
+  useEffect(() => {
+    const model = modelRef.current;
+    if (!model || !loaded) return;
+    if (collarGroupRef.current) {
+      model.remove(collarGroupRef.current);
+      collarGroupRef.current = null;
+      collarMatsRef.current = [];
+    }
+    const effective: CollarType | undefined =
+      garment === "kaos_syari" ? "mandarin" : garment === "hoodie" ? undefined : collar;
+    if (effective) {
+      const built = makeCollar(effective, garment, zoneColors?.collar ?? colorHex);
+      collarGroupRef.current = built.collar;
+      collarMatsRef.current = [built.material];
+      model.add(built.collar);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collar, garment, loaded]);
+
+  // Unduh snapshot PNG: render ulang sinkron lalu capture canvas,
+  // tanpa preserveDrawingBuffer permanen.
+  useEffect(() => {
+    if (!snapshotRef) return;
+    snapshotRef.current = () => {
+      const r = renderRef.current;
+      if (!r) return;
+      r.renderer.setClearColor(0xe8eef7, 1);
+      r.renderer.render(r.scene, r.camera);
+      const url = r.renderer.domElement.toDataURL("image/png");
+      r.renderer.setClearColor(0x000000, 0);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `preview-${garment}.png`;
+      a.click();
+    };
+    return () => { snapshotRef.current = null; };
+  }, [snapshotRef, garment, loaded]);
   useEffect(() => {
     if (groupRef.current) {
       groupRef.current.rotation.y = THREE.MathUtils.degToRad(angle);
@@ -508,7 +699,11 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
           })}
         </div>
       )}
-      {layers.length > 0 && (
+      {viewMode === "texture" && (
+        <TextureView garment={garment} colorHex={colorHex} zoneColors={zoneColors}
+          pattern={pattern} patternColor={patternColor} collar={collar} layers={layers} />
+      )}
+      {layers.length > 0 && viewMode === "3d" && (
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-brand">
           {side === "front" ? "Sisi Depan" : "Sisi Belakang"}
         </span>
@@ -554,5 +749,137 @@ function FallbackGarment({ garment, colorHex, angle }: { garment: GarmentType; c
         </>
       )}
     </svg>
+  );
+}
+
+/** Mode Texture: pola 2D datar depan (dan belakang bila ada desain
+ *  belakang) berisi warna zona, pola, dan elemen desain pada posisi
+ *  presetnya — untuk cek desain sebelum produksi. */
+function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, collar, layers }: {
+  garment: GarmentType; colorHex: string; zoneColors?: ZoneColors;
+  pattern: PatternType; patternColor: string; collar?: CollarType; layers: DesignLayer[];
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [, setTick] = useState(0);
+  const imgCache = useRef(new Map<string, HTMLImageElement>());
+  const hasBack = layers.some((l) => l.visible && l.side === "back");
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const g = canvas?.getContext("2d");
+    if (!canvas || !g) return;
+    const W = canvas.width, H = canvas.height;
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = "#eef2f8"; g.fillRect(0, 0, W, H);
+    const z = zoneColors ?? { body: colorHex, sleeves: colorHex, collar: colorHex, cuff: colorHex };
+    const panels: Side[] = hasBack ? ["front", "back"] : ["front"];
+    const pw = hasBack ? W / 2 : W;
+    panels.forEach((side, pi) => {
+      const ox = pi * pw + pw / 2, oy = 30;
+      const sw = hasBack ? 210 : 260, sh = H - 90;
+      const long = garment !== "kaos_pendek";
+      const syari = garment === "kaos_syari";
+      // Siluet pakaian datar.
+      const bodyPath = new Path2D();
+      const bw = sw * (syari ? 0.62 : 0.56), bh = sh * (syari ? 1 : 0.94);
+      bodyPath.moveTo(ox - bw / 2, oy + 40);
+      bodyPath.lineTo(ox - bw / 2 - 14, oy + bh);
+      bodyPath.lineTo(ox + bw / 2 + 14, oy + bh);
+      bodyPath.lineTo(ox + bw / 2, oy + 40);
+      bodyPath.quadraticCurveTo(ox, oy + 78, ox - bw / 2, oy + 40);
+      bodyPath.closePath();
+      // Lengan.
+      g.fillStyle = z.sleeves;
+      [-1, 1].forEach((sgn) => {
+        g.beginPath();
+        const sx = ox + sgn * bw / 2;
+        g.moveTo(sx, oy + 44);
+        g.lineTo(sx + sgn * sw * 0.30, oy + (long ? sh * 0.78 : 120));
+        g.lineTo(sx + sgn * sw * 0.16, oy + (long ? sh * 0.82 : 150));
+        g.lineTo(sx - sgn * 6, oy + 150);
+        g.closePath(); g.fill();
+        // Manset ujung lengan.
+        g.fillStyle = z.cuff;
+        g.fillRect(Math.min(sx + sgn * sw * 0.16, sx + sgn * sw * 0.30),
+          oy + (long ? sh * 0.78 : 118), sw * 0.14, 16);
+        g.fillStyle = z.sleeves;
+      });
+      // Badan + pola ter-clip siluet.
+      g.save();
+      g.clip(bodyPath);
+      g.fillStyle = z.body; g.fillRect(ox - sw / 2, oy, sw, sh);
+      g.fillStyle = patternColor;
+      if (pattern === "garis_horizontal") for (let y = oy; y < oy + sh; y += 36) g.fillRect(ox - sw / 2, y, sw, 15);
+      else if (pattern === "garis_vertikal") for (let x = ox - sw / 2; x < ox + sw / 2; x += 36) g.fillRect(x, oy, 15, sh);
+      else if (pattern === "blok") g.fillRect(ox - sw / 2, oy + sh * 0.52, sw, sh * 0.48);
+      else if (pattern === "gradasi") {
+        const grad = g.createLinearGradient(0, oy + sh, 0, oy);
+        grad.addColorStop(0, z.body); grad.addColorStop(1, patternColor);
+        g.fillStyle = grad; g.fillRect(ox - sw / 2, oy, sw, sh);
+      } else if (pattern === "titik") {
+        for (let y = oy + 24; y < oy + sh; y += 42)
+          for (let x = ox - sw / 2 + 24; x < ox + sw / 2; x += 42) {
+            g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+          }
+      } else if (pattern === "bintang") {
+        g.font = "26px sans-serif"; g.textAlign = "center";
+        for (let y = oy + 36; y < oy + sh; y += 52)
+          for (let x = ox - sw / 2 + 30; x < ox + sw / 2; x += 52) g.fillText("★", x, y);
+      }
+      // Hem bawah warna manset.
+      g.fillStyle = z.cuff; g.fillRect(ox - sw / 2, oy + bh - 18, sw, 18);
+      g.restore();
+      g.strokeStyle = "rgba(15,23,42,.25)"; g.lineWidth = 2; g.stroke(bodyPath);
+      // Kerah.
+      g.fillStyle = z.collar;
+      if (garment === "hoodie") {
+        g.beginPath(); g.ellipse(ox, oy + 44, 52, 34, 0, Math.PI, 0); g.fill();
+      } else if (collar === "vneck" && side === "front") {
+        g.strokeStyle = z.collar; g.lineWidth = 13;
+        g.beginPath(); g.moveTo(ox - 42, oy + 40); g.lineTo(ox, oy + 118); g.lineTo(ox + 42, oy + 40); g.stroke();
+      } else if (collar === "polo" && side === "front") {
+        g.fillRect(ox - 44, oy + 30, 88, 20);
+        g.fillRect(ox - 10, oy + 48, 20, 74);
+      } else {
+        g.beginPath(); g.ellipse(ox, oy + 42, 44, garment === "kaos_syari" ? 20 : 15, 0, 0, Math.PI); g.fill();
+      }
+      // Elemen desain pada posisi preset (ruang pakaian 0-100).
+      for (const l of layers) {
+        if (!l.visible || l.side !== side) continue;
+        const cx = ox + ((l.x - 50) / 100) * bw * 1.55;
+        const cy = oy + 60 + (l.y / 100) * (bh - 110);
+        g.save(); g.translate(cx, cy); g.rotate((l.rotation * Math.PI) / 180);
+        const chest = l.preset === "dada_kiri" || l.preset === "dada_kanan";
+        if (l.image) {
+          let img = imgCache.current.get(l.image);
+          if (!img) {
+            img = new Image();
+            img.onload = () => setTick((t) => t + 1);
+            img.src = l.image;
+            imgCache.current.set(l.image, img);
+          }
+          if (img.complete && img.naturalWidth) {
+            const box = (chest ? 62 : 150) * l.scale;
+            const r = Math.min(box / img.naturalWidth, box / img.naturalHeight);
+            g.drawImage(img, -img.naturalWidth * r / 2, -img.naturalHeight * r / 2, img.naturalWidth * r, img.naturalHeight * r);
+          }
+        }
+        if (l.text?.trim()) {
+          g.fillStyle = l.color;
+          g.font = `800 ${chest ? 17 : 26}px system-ui,sans-serif`;
+          g.textAlign = "center"; g.textBaseline = "middle";
+          g.fillText(l.text.trim().toUpperCase(), 0, l.image ? 86 : 0);
+        }
+        g.restore();
+      }
+      g.fillStyle = "#334155";
+      g.font = "800 17px system-ui,sans-serif"; g.textAlign = "center";
+      g.fillText(side === "front" ? "DEPAN" : "BELAKANG", ox, H - 18);
+    });
+  }, [garment, colorHex, zoneColors, pattern, patternColor, collar, layers, hasBack]);
+
+  return (
+    <canvas ref={canvasRef} width={720} height={560}
+      className="absolute inset-0 h-full w-full" aria-label="Mode Texture pola 2D" />
   );
 }

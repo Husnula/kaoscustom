@@ -18,10 +18,27 @@ export interface DesignLayer {
   text?: string; icon?: string; image?: string; label?: string; color: string;
   preset: Preset; x: number; y: number; scale: number; rotation: number; visible: boolean;
 }
+/** Warna per zona pakaian (preview ala kit creator versi ringkas).
+ *  Zona dihitung prosedural dari posisi lokal model, bukan material
+ *  terpisah, karena model CC0 sekarang satu material. */
+export interface ZoneColors { body: string; sleeves: string; collar: string; cuff: string; }
+export type PatternType = "polos" | "garis_horizontal" | "garis_vertikal" | "blok" | "gradasi" | "titik" | "bintang";
+export type CollarType = "crew" | "vneck" | "polo" | "mandarin" | "hood";
+export const PATTERN_LABEL: Record<PatternType, string> = {
+  polos: "Polos", garis_horizontal: "Garis Horizontal", garis_vertikal: "Garis Vertikal",
+  blok: "Blok Warna", gradasi: "Gradasi", titik: "Motif Titik", bintang: "Motif Bintang",
+};
+export const COLLAR_LABEL: Record<CollarType, string> = {
+  crew: "Crew-neck", vneck: "V-neck", polo: "Kerah Polo", mandarin: "Kerah Mandarin", hood: "Hood",
+};
 export interface CartItem {
   id: string; productId: string; productName: string; garment: GarmentType;
   colorName: string; colorHex: string; sizeMatrix: Record<Size, number>;
   qty: number; unitPrice: number; total: number; layers: DesignLayer[];
+  /** Pilihan zona/pola/kerah Studio. Ikut tersimpan di payload pesanan
+   *  yang sudah ada (JSON item), tanpa perubahan skema Supabase. */
+  zoneColors?: ZoneColors; pattern?: PatternType; patternColor?: string;
+  collar?: CollarType; designSummary?: string;
 }
 export interface Order {
   id: string; number: string; invoiceNumber: string;
