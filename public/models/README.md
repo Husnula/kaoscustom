@@ -1,7 +1,10 @@
 # Model 3D Pakaian (`public/models/`)
 
 Lima model `.glb` untuk preview 3D Studio (Three.js), satu per jenis pakaian.
-File binary **tidak di-commit ke git** — unduh dengan script:
+File binary **ikut di-commit** (±7,4 MB total) supaya build static export di
+Cloudflare Pages tidak perlu mengunduh apa pun saat deploy.
+
+Kalau model perlu diperbarui atau ditambah:
 
 ```bash
 node scripts/download-models.mjs           # skip file yang sudah ada
@@ -10,11 +13,8 @@ node scripts/download-models.mjs --force   # unduh ulang semua
 
 Script mengambil URL GLB langsung dari halaman model Mint, memvalidasi magic
 bytes `glTF`, dan melaporkan kegagalan per model tanpa menghentikan yang lain.
-Jalankan setelah `git clone` dan sebagai langkah build/deploy bila folder ini
-kosong di server.
-
-> Koordinator: tambahkan `public/models/*.glb` ke `.gitignore`
-> (file README ini tetap ter-commit).
+Bila folder ini kosong (mis. setelah `--force` yang gagal), preview otomatis
+memakai ilustrasi SVG sampai file GLB tersedia lagi.
 
 ## Sumber & lisensi
 

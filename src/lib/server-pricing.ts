@@ -2,9 +2,9 @@ import { seedProducts, seedSettings } from "./seed";
 import { calcItemPrice } from "./pricing";
 import type { CartItem } from "./types";
 
-/** Hitung ulang harga di server dari katalog seed/settings server.
- *  Di produksi penuh, ganti seedProducts/seedSettings dengan query Supabase
- *  (service role hanya di server, tidak pernah di client). */
+/** Hitung ulang harga di server (dipakai bila app dipindah ke runtime server,
+ *  mis. Cloudflare Workers dengan OpenNext). Static export tidak memakainya;
+ *  di browser, total dihitung lewat src/lib/pricing.ts. */
 export function recalcOrder(items: CartItem[], voucherPercent = 0) {
   const lines = items.map((item) => {
     const product = seedProducts.find((p) => p.id === item.productId)

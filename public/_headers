@@ -1,0 +1,12 @@
+# Cache model 3D selamanya, nama file tidak berubah antar deploy.
+/models/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Aset Next.js sudah ber-hash di nama file.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=()

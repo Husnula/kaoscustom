@@ -16,18 +16,10 @@ export default function Keranjang() {
   const found = state.vouchers.find((v) => v.active && v.code.toUpperCase() === voucher.trim().toUpperCase());
   const totals = cartTotals(state.cart, state.settings, found?.percent ?? 0);
 
-  const checkout = async () => {
+  const checkout = () => {
     if (!state.cart.length) return toast("Keranjang masih kosong.");
     if (!form.name.trim() || !form.wa.trim()) return toast("Nama dan nomor WhatsApp wajib diisi.");
     if (!agree) return toast("Centang pernyataan izin desain sebelum memesan.");
-    // Harga dihitung ulang di server
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: state.cart, voucherPercent: found?.percent ?? 0 }),
-      });
-      if (!res.ok) throw new Error("server");
-    } catch { /* demo lokal tetap jalan */ }
     const order = createOrder({
       buyerName: form.name, wa: form.wa, address: form.address || "-",
       source: "online", items: state.cart,
