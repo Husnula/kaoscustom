@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+# Model 3D binary tidak di-commit; unduh via npm run download-models
+public/models/*.glb
+public/models/*.gltf
+*.tsbuildinfo

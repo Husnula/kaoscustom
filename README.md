@@ -1,0 +1,101 @@
+# KaosCustom.id — Toko Custom Pakaian dengan Preview 3D
+
+Aplikasi produksi toko custom pakaian satuan & jumlah banyak: kaos lengan pendek/panjang,
+sweater, hoodie, dan kaos syar'i. Buyer mendesain sendiri dengan preview 3D, admin mengelola
+toko dan melayani pelanggan walk-in lewat Studio Admin.
+
+## Fitur
+
+**Buyer (mobile-first, bottom nav)**
+- Beranda, katalog + filter 5 jenis pakaian
+- Studio 3D: seret putar 360°, angle Depan/Belakang/Kiri/Kanan/Detail
+- Warna preset + color picker hex custom
+- Preset posisi: Dada Kiri/Kanan, Tengah Depan, Bawah Kiri/Kanan, Belakang Tengah/Atas
+- Multi-layer elemen: logo upload, teks, template — logo dada + desain tengah bersamaan
+- Matriks jumlah per ukuran S–XXL, harga real-time, diskon tier otomatis
+- Keranjang, checkout, voucher, pesanan & lacak status
+- Faktur otomatis: cetak A4, thermal 80mm/58mm, kirim WhatsApp (teks)
+
+**Seller/Admin (menu di sidebar kiri; drawer hamburger di HP)**
+- Dashboard, Studio Admin (pesan lewat admin untuk pelanggan di toko, mode presentasi)
+- Pesanan + ubah status + file siap cetak, Produk CRUD, Warna & Stok
+- Harga & Promo (cetak depan/belakang, XXL, tier, ongkir, voucher)
+- Template CRUD, Pelanggan, Faktur & Pembayaran, Laporan + ekspor CSV, Pengaturan Toko
+
+## Tech Stack
+
+Next.js (App Router, TypeScript) • Tailwind CSS • Three.js • Supabase
+(Postgres, Auth, Storage, Realtime, RLS).
+
+## Menjalankan Lokal
+
+```bash
+npm install
+cp .env.example .env.local   # isi URL + publishable key Supabase kamu
+npm run download-models      # unduh model 3D CC0 ke public/models/ (tidak di-commit)
+npm run dev                  # http://localhost:3000
+```
+
+Tanpa Supabase pun aplikasi bisa didemokan: data seed lokal dipakai dan panel admin
+menampilkan indikator **mode demo**. Setelah migrasi + seed Supabase dijalankan dan tabel
+`products` terisi, katalog otomatis dibaca dari Supabase.
+
+## Setup Supabase
+
+Langkah lengkap ada di [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md). Ringkasnya:
+
+1. Buat project di [supabase.com](https://supabase.com), salin Project URL dan
+   publishable (anon) key ke `.env.local`:
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+   Publishable key aman di client karena dilindungi Row Level Security.
+   **Jangan pernah** menaruh `service_role` key di client/repo.
+2. Jalankan `supabase/migrations/202612160001_init.sql` lalu `supabase/seed.sql`
+   (SQL Editor atau Supabase CLI).
+3. Storage buckets dibuat oleh migrasi (`assets-3d`, `templates`, `store-assets` publik;
+   `design-uploads`, `snapshots`, `print-files` privat).
+4. Aktifkan Auth email/password (atau magic link) di dashboard Supabase.
+5. Daftar akun pertama lewat halaman `/login`, lalu jadikan admin:
+
+```sql
+update public.profiles set role = 'admin'
+where id = (select id from auth.users where email = 'email-kamu@contoh.com');
+```
+
+## Model 3D
+
+Model pakaian adalah GLB **CC0 1.0** dari [Mint](https://mint.gg/free-3d-mockup-models)
+(White Crew Neck T-Shirt, Long Sleeve T-Shirt, Crewneck Sweatshirt, White Hoodie,
+Women's Cotton Kurti untuk pendekatan kaos syar'i). File binary **tidak di-commit**;
+jalankan `npm run download-models` untuk mengunduhnya ke `public/models/`.
+Detail sumber & lisensi: [`public/models/README.md`](public/models/README.md).
+Bila model belum diunduh, preview menampilkan fallback ilustrasi yang tetap mengikuti
+warna dan desain.
+
+Catatan: aset CC0 ini satu material, jadi pewarnaan per zona (badan/lengan/kerah
+berbeda) membutuhkan aset commission ber-zona material — lihat dokumen perencanaan.
+
+## Build & Deploy
+
+```bash
+npm run typecheck
+npm run build
+npm start
+```
+
+Deploy ke Vercel: import repo, set env `NEXT_PUBLIC_SUPABASE_URL` dan
+`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, lalu pastikan model 3D tersedia —
+jalankan `npm run download-models` sebagai bagian dari build command
+(`npm run download-models && npm run build`) atau unggah GLB ke Supabase Storage
+bucket `assets-3d` dan arahkan `MODEL_FILE` ke URL-nya.
+
+## Struktur
+
+```
+src/app/            Halaman buyer, admin (sidebar), API routes
+src/components/     Studio, GarmentPreview (Three.js), Invoice, BuyerChrome
+src/lib/            types, seed, pricing, store (state + Supabase), supabase client
+supabase/           migrations + seed
+scripts/            download-models.mjs
+docs/               SUPABASE_SETUP.md
+public/models/      GLB hasil unduhan (gitignored) + README lisensi
+```

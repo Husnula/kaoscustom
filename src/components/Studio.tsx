@@ -1,0 +1,282 @@
+"use client";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import GarmentPreview from "./GarmentPreview";
+import { useStore } from "@/lib/store";
+import { calcItemPrice, rupiah } from "@/lib/pricing";
+import type { CartItem, DesignLayer, GarmentType, Preset, Size } from "@/lib/types";
+import { GARMENT_LABEL, PRESETS, SIZES, SIZE_GUIDE, uid } from "@/lib/types";
+
+const ANGLES: [string, number, number][] = [["Depan", 0, 1], ["Belakang", 180, 1], ["Kiri", -55, 1], ["Kanan", 55, 1], ["Detail", 0, 1.4]];
+
+export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
+  const { state, addToCart, createOrder, toast } = useStore();
+  const router = useRouter();
+  const activeProducts = state.products.filter((p) => p.active);
+  const [productId, setProductId] = useState(activeProducts[0]?.id ?? "");
+  const product = activeProducts.find((p) => p.id === productId) ?? activeProducts[0];
+  const [colorName, setColorName] = useState("Navy");
+  const [colorHex, setColorHex] = useState("#173f7a");
+  const [hexInput, setHexInput] = useState("#173f7a");
+  const [angle, setAngle] = useState(0);
+  const [zoom, setZoom] = useState(1);
+  const [tab, setTab] = useState<"model" | "gambar" | "teks" | "layer" | "ukuran">("model");
+  const [layers, setLayers] = useState<DesignLayer[]>([
+    { id: uid(), side: "front", kind: "template", icon: "⭐", text: "", color: "#ffffff", preset: "dada_kiri", x: 38, y: 30, scale: 0.5, rotation: 0, visible: true },
+    { id: uid(), side: "front", kind: "text", text: "KELAS 12 IPA 1", color: "#ffffff", preset: "tengah_depan", x: 50, y: 50, scale: 1, rotation: 0, visible: true },
+  ]);
+  const [activeLayer, setActiveLayer] = useState<string>(layers[1].id);
+  const [sizeMatrix, setSizeMatrix] = useState<Record<Size, number>>({ S: 0, M: 0, L: 1, XL: 0, XXL: 0 });
+  const [walkin, setWalkin] = useState({ name: "", wa: "" });
+  const [present, setPresent] = useState(false);
+  const [adminItems, setAdminItems] = useState<CartItem[]>([]);
+
+  const price = useMemo(
+    () => (product ? calcItemPrice(product, layers, sizeMatrix, state.settings) : null),
+    [product, layers, sizeMatrix, state.settings],
+  );
+  if (!product || !price) return <p className="p-6">Belum ada produk aktif. Aktifkan produk di menu seller.</p>;
+
+  const layer = layers.find((l) => l.id === activeLayer) ?? layers[0];
+  const patchLayer = (id: string, patch: Partial<DesignLayer>) =>
+    setLayers((ls) => ls.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+
+  const applyPreset = (preset: Preset) => {
+    const p = PRESETS.find((x) => x.id === preset);
+    if (!p || !layer) return;
+    patchLayer(layer.id, { preset, side: p.side, x: p.x, y: p.y, scale: p.scale });
+    setAngle(p.side === "back" ? 180 : 0); setZoom(1);
+  };
+  const addLayer = (kind: DesignLayer["kind"], extra: Partial<DesignLayer> = {}) => {
+    const l: DesignLayer = {
+      id: uid(), side: "front", kind, text: kind === "text" ? "TEKS BARU" : "",
+      color: "#ffffff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true, ...extra,
+    };
+    setLayers((ls) => [...ls, l]); setActiveLayer(l.id); setTab("layer");
+  };
+  const buildItem = (): CartItem => ({
+    id: uid(), productId: product.id, productName: product.name, garment: product.garment,
+    colorName, colorHex, sizeMatrix, qty: price.qty, unitPrice: price.unit, total: price.total, layers,
+  });
+  const garments = [...new Set(activeProducts.map((p) => p.garment))] as GarmentType[];
+
+  return (
+    <div>
+      {mode === "admin" && (
+        <div className="mb-4 rounded-2xl border border-amber-300 bg-amber-50 p-4">
+          <b>Mode Admin — membuat pesanan untuk pelanggan di toko.</b>
+          <p className="text-sm text-slate-600">Tunjukkan preview ke pelanggan, bantu desain, lalu buat pesanan atas namanya. Harga sama dengan online.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <input className="input" placeholder="Nama pelanggan walk-in" value={walkin.name} onChange={(e) => setWalkin({ ...walkin, name: e.target.value })} />
+            <input className="input" placeholder="No. WhatsApp pelanggan" value={walkin.wa} onChange={(e) => setWalkin({ ...walkin, wa: e.target.value })} />
+          </div>
+        </div>
+      )}
+
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <div>
+          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} heightClass={present ? "h-[520px]" : "h-[390px]"} />
+          <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
+            {ANGLES.map(([label, a, z]) => (
+              <button key={label} className={`chip ${angle === a && zoom === z ? "chip-active" : ""}`} onClick={() => { setAngle(a); setZoom(z); }}>{label}</button>
+            ))}
+            {mode === "admin" && (
+              <button className="chip" onClick={() => setPresent(!present)}>{present ? "Keluar Presentasi" : "Mode Presentasi"}</button>
+            )}
+          </div>
+          <p className="mt-2 text-sm text-slate-500">
+            {product.name} • {GARMENT_LABEL[product.garment]} • {colorName} • {price.qty} pcs
+            {product.garment === "kaos_syari" && " • Saran desain syar'i: Bawah Kanan/Kiri."}
+            {product.garment === "hoodie" && " • Desain depan di atas kantong kangaroo."}
+          </p>
+          {present && <div className="mt-2 rounded-2xl bg-brand p-4 text-center text-white"><div className="text-sm">Total untuk pelanggan</div><div className="text-3xl font-black">{rupiah(price.total)}</div></div>}
+        </div>
+
+        <div className="card">
+          <div className="mb-4 grid grid-cols-5 gap-1.5">
+            {([["model", "Model"], ["gambar", "Gambar"], ["teks", "Teks"], ["layer", "Layer"], ["ukuran", "Ukuran"]] as const).map(([id, label]) => (
+              <button key={id} onClick={() => setTab(id)} className={`min-h-11 rounded-xl text-[13px] font-extrabold ${tab === id ? "bg-brand text-white" : "bg-slate-100"}`}>{label}</button>
+            ))}
+          </div>
+
+          {tab === "model" && (
+            <div>
+              <label className="label">Jenis pakaian</label>
+              <div className="grid grid-cols-2 gap-2">
+                {garments.map((g) => {
+                  const first = activeProducts.find((p) => p.garment === g)!;
+                  return (
+                    <button key={g} onClick={() => setProductId(first.id)}
+                      className={`rounded-2xl border p-3 text-left ${product.garment === g ? "border-brand bg-brand text-white" : "border-slate-200 bg-slate-50"}`}>
+                      <b className="block text-sm">{GARMENT_LABEL[g]}</b>
+                      <span className="text-xs opacity-80">mulai {rupiah(Math.min(...activeProducts.filter((p) => p.garment === g).map((p) => p.basePrice)))}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="label">Model pakaian</label>
+              <select className="input" value={product.id} onChange={(e) => setProductId(e.target.value)}>
+                {activeProducts.filter((p) => p.garment === product.garment).map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} — {rupiah(p.basePrice)}</option>
+                ))}
+              </select>
+              <p className="mt-2 text-sm text-slate-500">{product.material} — {product.description}</p>
+
+              <label className="label">Pilih warna pakaian</label>
+              <div className="flex flex-wrap gap-2">
+                {state.colors.filter((c) => c.active).map((c) => (
+                  <button key={c.id} onClick={() => { setColorName(c.name); setColorHex(c.hex); setHexInput(c.hex); }}
+                    className={`flex w-[68px] flex-col items-center gap-1 rounded-2xl border p-2 text-[11px] font-bold ${colorHex === c.hex ? "border-brand bg-brand-soft" : "border-slate-200"}`}>
+                    <span className="h-9 w-9 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style={{ background: c.hex }} />
+                    {c.name}
+                  </button>
+                ))}
+              </div>
+              <label className="label">Warna custom (hex)</label>
+              <div className="flex items-center gap-2">
+                <input type="color" value={colorHex} className="h-12 w-14 cursor-pointer rounded-xl border border-slate-300 bg-white p-1"
+                  onChange={(e) => { setColorHex(e.target.value); setHexInput(e.target.value); setColorName(e.target.value.toUpperCase()); }} />
+                <input className="input flex-1 uppercase" value={hexInput} onChange={(e) => setHexInput(e.target.value)} placeholder="#4287F5" />
+                <button className="btn-primary" onClick={() => {
+                  if (/^#[0-9A-Fa-f]{6}$/.test(hexInput.trim())) {
+                    setColorHex(hexInput.trim()); setColorName(hexInput.trim().toUpperCase()); toast("Warna custom diterapkan");
+                  } else toast("Kode hex tidak valid, contoh #4287F5");
+                }}>Terapkan</button>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">Warna di luar palet stok perlu konfirmasi ketersediaan kain oleh admin. Warna layar bisa sedikit berbeda dari kain asli.</p>
+            </div>
+          )}
+
+          {tab === "gambar" && (
+            <div>
+              <label className="label">Upload logo / gambar (elemen baru)</label>
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="input"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]; if (!f) return;
+                  const r = new FileReader();
+                  r.onload = () => addLayer("image", { image: String(r.result), preset: "dada_kiri", x: 38, y: 30, scale: 0.55 });
+                  r.readAsDataURL(f);
+                }} />
+              <p className="mt-2 text-sm text-slate-500">Disarankan PNG transparan. Logo baru otomatis ditaruh di Dada Kiri, bisa dipindah lewat preset.</p>
+              <label className="label">Template siap pakai</label>
+              <div className="grid grid-cols-3 gap-2">
+                {state.templates.filter((t) => t.active).map((t) => (
+                  <button key={t.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 font-extrabold"
+                    onClick={() => addLayer("template", { icon: t.icon, text: t.text })}>
+                    <span className="block text-3xl">{t.icon}</span>{t.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === "teks" && layer && (
+            <div>
+              <button className="btn-ghost mb-2" onClick={() => addLayer("text")}>+ Tambah teks baru</button>
+              <label className="label">Teks elemen aktif</label>
+              <input className="input" value={layer.text ?? ""} maxLength={48} onChange={(e) => patchLayer(layer.id, { text: e.target.value })} />
+              <label className="label">Warna teks</label>
+              <div className="flex gap-2">
+                {["#ffffff", "#111827", "#f59e0b", "#173f7a", "#dc2626", "#0f766e"].map((c) => (
+                  <button key={c} aria-label={c} onClick={() => patchLayer(layer.id, { color: c })}
+                    className={`h-10 w-10 rounded-full border-2 border-white shadow ring-1 ${layer.color === c ? "ring-4 ring-brand" : "ring-slate-300"}`} style={{ background: c }} />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {tab === "layer" && (
+            <div>
+              <label className="label">Elemen desain (layer)</label>
+              <div className="grid gap-2">
+                {layers.map((l, i) => (
+                  <div key={l.id} className={`flex items-center gap-2 rounded-2xl border p-3 ${l.id === activeLayer ? "border-brand bg-brand-soft" : "border-slate-200"}`}>
+                    <button className="flex-1 text-left" onClick={() => { setActiveLayer(l.id); setAngle(l.side === "back" ? 180 : 0); }}>
+                      <b className="block text-sm">{l.icon ?? ""} {l.text || (l.image ? "Gambar upload" : "Elemen")} </b>
+                      <span className="text-xs text-slate-500">{l.side === "front" ? "Depan" : "Belakang"} • {PRESETS.find((p) => p.id === l.preset)?.label ?? "Manual"}</span>
+                    </button>
+                    <button className="chip" onClick={() => patchLayer(l.id, { visible: !l.visible })}>{l.visible ? "👁" : "—"}</button>
+                    <button className="chip" disabled={i === 0} onClick={() => { const ls = [...layers]; [ls[i - 1], ls[i]] = [ls[i], ls[i - 1]]; setLayers(ls); }}>↑</button>
+                    <button className="chip" onClick={() => setLayers(layers.filter((x) => x.id !== l.id))}>Hapus</button>
+                  </div>
+                ))}
+              </div>
+              {layer && (
+                <>
+                  <label className="label">Preset posisi elemen aktif</label>
+                  <div className="flex flex-wrap gap-2">
+                    {PRESETS.map((p) => (
+                      <button key={p.id} className={`chip ${layer.preset === p.id ? "chip-active" : ""}`} onClick={() => applyPreset(p.id)}>
+                        {p.label}{product.garment === "kaos_syari" && (p.id === "bawah_kiri" || p.id === "bawah_kanan") ? " ★" : ""}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="label">Geser horizontal</label>
+                  <input type="range" min={18} max={82} value={layer.x} className="w-full accent-[#173f7a]" onChange={(e) => patchLayer(layer.id, { x: +e.target.value, preset: "manual" })} />
+                  <label className="label">Geser vertikal</label>
+                  <input type="range" min={16} max={86} value={layer.y} className="w-full accent-[#173f7a]" onChange={(e) => patchLayer(layer.id, { y: +e.target.value, preset: "manual" })} />
+                  <label className="label">Besar elemen</label>
+                  <input type="range" min={25} max={160} value={Math.round(layer.scale * 100)} className="w-full accent-[#173f7a]" onChange={(e) => patchLayer(layer.id, { scale: +e.target.value / 100 })} />
+                </>
+              )}
+            </div>
+          )}
+
+          {tab === "ukuran" && (
+            <div>
+              <label className="label">Jumlah per ukuran</label>
+              <div className="grid gap-2">
+                {SIZES.map((s) => (
+                  <div key={s} className="flex items-center gap-3 rounded-2xl border border-slate-200 p-3">
+                    <div className="flex-1"><b>{s}</b><div className="text-xs text-slate-500">{SIZE_GUIDE[s]}{s === "XXL" ? ` • +${rupiah(state.settings.xxlFee)}/pcs` : ""}</div></div>
+                    <button className="qty-btn" onClick={() => setSizeMatrix({ ...sizeMatrix, [s]: Math.max(0, sizeMatrix[s] - 1) })}>−</button>
+                    <b className="w-8 text-center">{sizeMatrix[s]}</b>
+                    <button className="qty-btn" onClick={() => setSizeMatrix({ ...sizeMatrix, [s]: Math.min(999, sizeMatrix[s] + 1) })}>+</button>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-2 text-sm text-slate-500">Diskon otomatis: {state.settings.tier1Qty}+ pcs {state.settings.tier1Percent}% • {state.settings.tier2Qty}+ pcs {state.settings.tier2Percent}%</p>
+            </div>
+          )}
+
+          <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-4 leading-7">
+            <div className="flex justify-between"><span>Polos</span><b>{rupiah(price.base)}</b></div>
+            <div className="flex justify-between"><span>Cetak depan</span><b>{price.printFront ? rupiah(price.printFront) : "—"}</b></div>
+            <div className="flex justify-between"><span>Cetak belakang</span><b>{price.printBack ? rupiah(price.printBack) : "—"}</b></div>
+            <div className="flex justify-between"><span>Per pcs × {price.qty}</span><b>{rupiah(price.subtotal)}</b></div>
+            {price.discount > 0 && <div className="flex justify-between text-green-700"><span>Diskon {price.discountPercent}%</span><b>−{rupiah(price.discount)}</b></div>}
+            <div className="mt-1 flex justify-between border-t border-dashed border-blue-200 pt-2 text-lg"><span>Total</span><b>{rupiah(price.total)}</b></div>
+          </div>
+
+          {mode === "buyer" ? (
+            <button className="btn-primary mt-4 w-full" disabled={price.qty === 0}
+              onClick={() => { addToCart(buildItem()); toast("Masuk keranjang"); router.push("/keranjang"); }}>
+              🛒 Masuk Keranjang
+            </button>
+          ) : (
+            <div className="mt-4 grid gap-2">
+              <button className="btn-ghost w-full" disabled={price.qty === 0}
+                onClick={() => { setAdminItems([...adminItems, buildItem()]); toast(`Item ditambah (${adminItems.length + 1} item untuk pelanggan ini)`); }}>
+                + Tambah Item untuk Pelanggan Ini ({adminItems.length})
+              </button>
+              <button className="btn-primary w-full" disabled={price.qty === 0 && adminItems.length === 0}
+                onClick={() => {
+                  if (!walkin.name.trim()) { toast("Isi nama pelanggan dulu"); return; }
+                  const items = adminItems.length ? adminItems : [buildItem()];
+                  const order = createOrder({
+                    buyerName: walkin.name, wa: walkin.wa, address: "Ambil di toko",
+                    source: "admin_toko", items, shipping: 0, paymentStatus: "Lunas",
+                  });
+                  setAdminItems([]);
+                  toast(`Pesanan ${order.number} dibuat — faktur ${order.invoiceNumber}`);
+                  router.push("/admin/faktur");
+                }}>
+                Buat Pesanan & Faktur (Pesan lewat Admin)
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

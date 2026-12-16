@@ -1,0 +1,45 @@
+import type { CartItem, DesignLayer, Product, Settings, Size } from "./types";
+
+export const rupiah = (n: number) => "Rp" + Math.round(n).toLocaleString("id-ID");
+
+export interface PriceBreakdown {
+  base: number; printFront: number; printBack: number; unit: number;
+  qty: number; subtotal: number; discount: number; discountPercent: number; total: number;
+}
+
+export function calcItemPrice(
+  product: Product, layers: DesignLayer[], sizeMatrix: Record<Size, number>, settings: Settings,
+): PriceBreakdown {
+  const qty = Object.values(sizeMatrix).reduce((a, b) => a + b, 0);
+  const hasFront = layers.some((l) => l.side === "front" && l.visible);
+  const hasBack = layers.some((l) => l.side === "back" && l.visible);
+  const printFront = hasFront ? settings.printFront : 0;
+  const printBack = hasBack ? settings.printBack : 0;
+  const unit = product.basePrice + printFront + printBack;
+  // Tambahan XXL hanya untuk pcs ukuran XXL
+  const subtotal = unit * qty + settings.xxlFee * (sizeMatrix.XXL || 0);
+  const discountPercent = qty >= settings.tier2Qty ? settings.tier2Percent : qty >= settings.tier1Qty ? settings.tier1Percent : 0;
+  const discount = Math.round((subtotal * discountPercent) / 100);
+  return { base: product.basePrice, printFront, printBack, unit, qty, subtotal, discount, discountPercent, total: subtotal - discount };
+}
+
+export function cartTotals(items: CartItem[], settings: Settings, voucherPercent = 0) {
+  const subtotal = items.reduce((a, i) => a + i.total, 0);
+  const voucherDiscount = Math.round((subtotal * voucherPercent) / 100);
+  const shipping = items.length ? settings.shipping : 0;
+  return { subtotal, voucherDiscount, shipping, total: subtotal - voucherDiscount + shipping };
+}
+
+export function layerSummary(item: CartItem): string {
+  if (!item.layers.length) return "Polos";
+  const labels: Record<string, string> = {
+    dada_kiri: "Dada Kiri", dada_kanan: "Dada Kanan", tengah_depan: "Tengah Depan",
+    bawah_kiri: "Bawah Kiri", bawah_kanan: "Bawah Kanan",
+    belakang_tengah: "Belakang Tengah", belakang_atas: "Belakang Atas", manual: "Manual",
+  };
+  return item.layers.filter((l) => l.visible).map((l) => labels[l.preset] || l.preset).join(" + ") || "Polos";
+}
+
+export function sizeSummary(item: CartItem): string {
+  return Object.entries(item.sizeMatrix).filter(([, v]) => v > 0).map(([k, v]) => `${k}×${v}`).join(", ");
+}
