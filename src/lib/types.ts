@@ -6,10 +6,16 @@ export type Preset = "dada_kiri" | "dada_kanan" | "tengah_depan" | "bawah_kiri" 
 
 export interface Product { id: string; name: string; garment: GarmentType; material: string; description: string; basePrice: number; active: boolean; }
 export interface ColorPreset { id: string; name: string; hex: string; active: boolean; }
-export interface DesignTemplate { id: string; name: string; icon: string; text: string; active: boolean; }
+export interface DesignTemplate {
+  id: string; name: string; text: string; active: boolean;
+  /** Id artwork vektor di galeri template-art.ts (template bawaan & pilihan admin). */
+  artwork?: string;
+  /** Emoji lama, hanya untuk template custom tersimpan sebelum galeri artwork. */
+  icon?: string;
+}
 export interface DesignLayer {
   id: string; side: Side; kind: "text" | "image" | "template";
-  text?: string; icon?: string; image?: string; color: string;
+  text?: string; icon?: string; image?: string; label?: string; color: string;
   preset: Preset; x: number; y: number; scale: number; rotation: number; visible: boolean;
 }
 export interface CartItem {

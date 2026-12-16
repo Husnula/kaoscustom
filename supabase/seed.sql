@@ -120,7 +120,12 @@ where p.id::text like '11111111-%'
 on conflict (product_id, color_id, ukuran) do nothing;
 
 -- ----------------------------------------------------------------------------
--- 6 template desain awal (elemen_default = layer awal + preset posisi)
+-- 6 template desain awal (elemen_default = layer awal + preset posisi).
+-- file_gambar 'artwork:<id>' merujuk galeri artwork vektor di src/lib/template-art.ts
+-- (14 tema: kelas-angkatan, petualang, kopi, event-festival, kantor-tim, musik,
+-- lari-sehat, kuliner, wisata-pantai, komunitas, ulang-tahun, retro,
+-- syari-geometris, anak-dino). Aplikasi saat ini membaca template dari
+-- perangkat (localStorage), tabel ini untuk pemindahan berikutnya.
 -- ----------------------------------------------------------------------------
 insert into public.templates (id, nama, kategori, file_gambar, elemen_default, urutan, aktif) values
   ('33333333-3333-4333-8333-333333333301', 'Logo Dada Kiri', 'logo', null,
@@ -130,13 +135,13 @@ insert into public.templates (id, nama, kategori, file_gambar, elemen_default, u
   ('33333333-3333-4333-8333-333333333303', 'Nama & Nomor Belakang', 'seragam', null,
    '[{"tipe":"teks","sisi":"belakang","placement_preset":"belakang_atas","teks":"NAMA","x":0.50,"y":0.22,"skala":0.8,"z_index":1,"visible":true},
      {"tipe":"teks","sisi":"belakang","placement_preset":"belakang_tengah","teks":"10","x":0.50,"y":0.45,"skala":1.4,"z_index":2,"visible":true}]'::jsonb, 3, true),
-  ('33333333-3333-4333-8333-333333333304', 'Kelas / Angkatan', 'kelas', null,
-   '[{"tipe":"teks","sisi":"depan","placement_preset":"tengah_depan","teks":"KELAS 12 IPA 1","x":0.50,"y":0.40,"skala":1.0,"z_index":1,"visible":true},
+  ('33333333-3333-4333-8333-333333333304', 'Kelas / Angkatan', 'kelas', 'artwork:kelas-angkatan',
+   '[{"tipe":"gambar","sisi":"depan","placement_preset":"tengah_depan","artwork":"kelas-angkatan","x":0.50,"y":0.48,"skala":1.0,"z_index":1,"visible":true},
      {"tipe":"teks","sisi":"belakang","placement_preset":"belakang_tengah","teks":"ANGKATAN 2026","x":0.50,"y":0.40,"skala":1.0,"z_index":1,"visible":true}]'::jsonb, 4, true),
-  ('33333333-3333-4333-8333-333333333305', 'Event / Panitia', 'event', null,
+  ('33333333-3333-4333-8333-333333333305', 'Event / Festival', 'event', 'artwork:event-festival',
    '[{"tipe":"gambar","sisi":"depan","placement_preset":"dada_kiri","x":0.28,"y":0.30,"skala":0.35,"z_index":1,"visible":true},
      {"tipe":"teks","sisi":"belakang","placement_preset":"belakang_tengah","teks":"PANITIA","x":0.50,"y":0.40,"skala":1.2,"z_index":1,"visible":true}]'::jsonb, 5, true),
-  ('33333333-3333-4333-8333-333333333306', 'Syar''i Bawah Kanan + Logo Dada', 'syari', null,
+  ('33333333-3333-4333-8333-333333333306', 'Syar''i Geometris', 'syari', 'artwork:syari-geometris',
    '[{"tipe":"gambar","sisi":"depan","placement_preset":"dada_kiri","x":0.28,"y":0.28,"skala":0.30,"z_index":2,"visible":true},
      {"tipe":"teks","sisi":"depan","placement_preset":"bawah_kanan","teks":"Barakallahu fiik","x":0.68,"y":0.82,"skala":0.7,"z_index":1,"visible":true}]'::jsonb, 6, true)
 on conflict (id) do update set

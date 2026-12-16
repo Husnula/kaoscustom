@@ -5,7 +5,8 @@ import GarmentPreview from "./GarmentPreview";
 import { useStore } from "@/lib/store";
 import { errorText } from "@/lib/db";
 import { calcItemPrice, rupiah } from "@/lib/pricing";
-import type { CartItem, DesignLayer, GarmentType, Preset, Size } from "@/lib/types";
+import type { CartItem, DesignLayer, DesignTemplate, GarmentType, Preset, Size } from "@/lib/types";
+import { artUriById } from "@/lib/template-art";
 import { GARMENT_LABEL, PRESETS, SIZES, SIZE_GUIDE, uid } from "@/lib/types";
 
 const ANGLES: [string, number, number][] = [["Depan", 0, 1], ["Belakang", 180, 1], ["Kiri", -55, 1], ["Kanan", 55, 1], ["Detail", 0, 1.4]];
@@ -22,10 +23,10 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const [angle, setAngle] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [tab, setTab] = useState<"model" | "gambar" | "teks" | "layer" | "ukuran">("model");
-  // Default bersih seperti prototype: SATU elemen desain tengah (ikon + teks
-  // dalam layer yang sama), tanpa logo/teks bawaan lain yang bertumpuk.
+  // Default bersih: SATU elemen artwork template tengah (ilustrasi +
+  // lettering jadi satu gambar), tanpa elemen bawaan lain yang bertumpuk.
   const [layers, setLayers] = useState<DesignLayer[]>([
-    { id: uid(), side: "front", kind: "template", icon: "🎓", text: "KELAS 12 IPA 1", color: "#ffffff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true },
+    { id: uid(), side: "front", kind: "template", image: artUriById("kelas-angkatan"), label: "Kelas / Angkatan", text: "", color: "#ffffff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true },
   ]);
   const [activeLayer, setActiveLayer] = useState<string>(layers[0].id);
   const [sizeMatrix, setSizeMatrix] = useState<Record<Size, number>>({ S: 0, M: 0, L: 1, XL: 0, XXL: 0 });
@@ -67,13 +68,17 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   };
   // Template MENGGANTI elemen tengah yang ada (bukan menumpuk layer baru di
   // posisi yang sama — itu penyebab teks dobel bertumpang tindih).
-  const applyTemplate = (icon: string, text: string) => {
+  const applyTemplate = (t: DesignTemplate) => {
+    const image = artUriById(t.artwork);
+    const patch: Partial<DesignLayer> = image
+      ? { kind: "template", image, label: t.name, icon: undefined, text: "" }
+      : { kind: "template", icon: t.icon, text: t.text, image: undefined, label: t.name };
     const existing = layers.find((l) => l.side === "front" && (l.preset === "tengah_depan" || l.kind === "template"));
     if (existing) {
-      patchLayer(existing.id, { kind: "template", icon, text, image: undefined, side: "front", preset: "tengah_depan", x: 50, y: 48, scale: 1, visible: true });
+      patchLayer(existing.id, { ...patch, side: "front", preset: "tengah_depan", x: 50, y: 48, scale: 1, visible: true });
       setActiveLayer(existing.id);
     } else {
-      addLayer("template", { icon, text });
+      addLayer("template", patch);
       return;
     }
     setAngle(0); setZoom(1); setTab("layer");
@@ -197,13 +202,23 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                 }} />
               <p className="mt-2 text-sm text-slate-500">Disarankan PNG transparan. Logo baru otomatis ditaruh di Dada Kiri, bisa dipindah lewat preset.</p>
               <label className="label">Template siap pakai</label>
-              <div className="grid grid-cols-3 gap-2">
-                {state.templates.filter((t) => t.active).map((t) => (
-                  <button key={t.id} className="rounded-2xl border border-slate-200 bg-slate-50 p-3 font-extrabold"
-                    onClick={() => applyTemplate(t.icon, t.text)}>
-                    <span className="block text-3xl">{t.icon}</span>{t.name}
-                  </button>
-                ))}
+              <p className="mb-2 text-sm text-slate-500">Artwork desain utuh siap cetak. Klik untuk memasang di tengah depan, mengganti desain tengah yang ada. Teks tambahan bisa ditambah lewat tab Teks.</p>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {state.templates.filter((t) => t.active).map((t) => {
+                  const uri = artUriById(t.artwork);
+                  return (
+                    <button key={t.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white text-left font-extrabold transition hover:border-brand"
+                      onClick={() => applyTemplate(t)}>
+                      {uri ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={uri} alt={`Artwork ${t.name}`} className="aspect-square w-full bg-[#173f7a] object-contain p-1.5" />
+                      ) : (
+                        <span className="grid aspect-square w-full place-items-center bg-[#173f7a] text-4xl font-black text-white">{t.name.slice(0, 1).toUpperCase()}</span>
+                      )}
+                      <span className="block px-2 py-1.5 text-[13px] leading-tight">{t.name}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -230,7 +245,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                 {layers.map((l, i) => (
                   <div key={l.id} className={`flex items-center gap-2 rounded-2xl border p-3 ${l.id === activeLayer ? "border-brand bg-brand-soft" : "border-slate-200"}`}>
                     <button className="flex-1 text-left" onClick={() => { setActiveLayer(l.id); setAngle(l.side === "back" ? 180 : 0); }}>
-                      <b className="block text-sm">{l.icon ?? ""} {l.text || (l.image ? "Gambar upload" : "Elemen")} </b>
+                      <b className="block text-sm">{l.label || l.text || (l.image ? "Gambar upload" : "Elemen")}</b>
                       <span className="text-xs text-slate-600">{l.side === "front" ? "Depan" : "Belakang"}, {PRESETS.find((p) => p.id === l.preset)?.label ?? "Manual"}</span>
                     </button>
                     <button className="chip" onClick={() => patchLayer(l.id, { visible: !l.visible })}>{l.visible ? "Sembunyikan" : "Tampilkan"}</button>

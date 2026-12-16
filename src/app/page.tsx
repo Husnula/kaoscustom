@@ -6,6 +6,7 @@ import Icon, { type IconName } from "@/components/Icon";
 import { useStore } from "@/lib/store";
 import { rupiah } from "@/lib/pricing";
 import { GARMENT_LABEL } from "@/lib/types";
+import { artUriById } from "@/lib/template-art";
 import { useState } from "react";
 
 const STEPS: { title: string; body: string; icon: IconName }[] = [
@@ -45,7 +46,7 @@ export default function Home() {
         </div>
         <GarmentPreview garment="kaos_pendek" colorHex="#173f7a" angle={angle} onAngle={setAngle} heightClass="h-[420px]"
           layers={[
-            { id: "h1", side: "front", kind: "template", icon: "🎓", text: "KELAS 12 IPA 1", color: "#fff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true },
+            { id: "h1", side: "front", kind: "template", image: artUriById("kelas-angkatan"), label: "Kelas / Angkatan", text: "", color: "#fff", preset: "tengah_depan", x: 50, y: 48, scale: 1, rotation: 0, visible: true },
           ]} />
       </section>
 

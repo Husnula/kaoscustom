@@ -28,7 +28,20 @@ const initial: StoreState = {
 const CART_KEY = "kaoscustom-cart-v2";
 const ORDERS_KEY = "kaoscustom-orders-v2";
 /** Template desain belum dipindah ke Supabase, jadi disimpan di perangkat ini. */
-const TEMPLATES_KEY = "kaoscustom-templates-v2";
+const TEMPLATES_KEY = "kaoscustom-templates-v3";
+const TEMPLATES_KEY_V2 = "kaoscustom-templates-v2";
+/** Migrasi template lama (emoji) ke galeri artwork: template bawaan lama
+ *  diganti galeri baru, template custom buatan admin tetap dipertahankan. */
+function loadTemplates(): DesignTemplate[] {
+  const current = readArray<DesignTemplate>(TEMPLATES_KEY);
+  if (current.length) return current;
+  const legacy = readArray<DesignTemplate>(TEMPLATES_KEY_V2);
+  if (!legacy.length) return seedTemplates;
+  const seedIds = new Set(seedTemplates.map((t) => t.id));
+  const legacySeedIds = new Set(["t-kelas", "t-gunung", "t-kopi", "t-event", "t-kantor", "t-musik"]);
+  const custom = legacy.filter((t) => !seedIds.has(t.id) && !legacySeedIds.has(t.id));
+  return [...seedTemplates, ...custom];
+}
 
 function readArray<T>(key: string): T[] {
   try {
@@ -168,13 +181,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const boot = useCallback(async () => {
     localOrders.current = readArray<Order>(ORDERS_KEY);
-    const savedTemplates = readArray<DesignTemplate>(TEMPLATES_KEY);
+    const savedTemplates = loadTemplates();
     const savedCart = readArray<CartItem>(CART_KEY);
 
     if (!supabaseConfigured) {
       setState((s) => ({
         ...s,
-        templates: savedTemplates.length ? savedTemplates : s.templates,
+        templates: savedTemplates,
         cart: savedCart,
         orders: mergeOrders(seedOrders, localOrders.current, true),
       }));
@@ -190,7 +203,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     setState((s) => ({
       ...s,
-      templates: savedTemplates.length ? savedTemplates : s.templates,
+      templates: savedTemplates,
       cart: savedCart,
     }));
 

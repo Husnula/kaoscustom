@@ -193,7 +193,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         if (img.complete && img.naturalWidth) {
           // Kotak contain proporsional: logo dada kecil, tengah tidak
           // melebihi area cetak, aspect ratio selalu terjaga.
-          const box = (chest ? 150 : bottom ? 200 : 310) * l.scale;
+          const box = (chest ? 150 : bottom ? 200 : l.kind === "template" ? 348 : 310) * l.scale;
           const r = Math.min(box / img.naturalWidth, box / img.naturalHeight);
           const w = img.naturalWidth * r, h = img.naturalHeight * r;
           g.drawImage(img, -w / 2, -h / 2, w, h);

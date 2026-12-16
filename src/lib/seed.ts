@@ -1,4 +1,5 @@
 import type { ColorPreset, DesignTemplate, Order, Product, Settings, Voucher } from "./types";
+import { TEMPLATE_ART } from "./template-art";
 
 export const seedProducts: Product[] = [
   { id: "p-pendek", name: "Kaos Basic 30s", garment: "kaos_pendek", material: "Katun combed 30s", description: "Adem untuk harian, pilihan paling aman untuk pesan banyak.", basePrice: 65000, active: true },
@@ -14,14 +15,10 @@ export const seedColors: ColorPreset[] = [
   ["Pink", "#f2a7bb"], ["Abu", "#8a919c"], ["Hijau Botol", "#14532d"], ["Cokelat", "#7c4a2d"],
 ].map(([name, hex], i) => ({ id: `c-${i}`, name, hex, active: true }));
 
-export const seedTemplates: DesignTemplate[] = [
-  { id: "t-kelas", name: "Kelas", icon: "🎓", text: "KELAS 12 IPA 1", active: true },
-  { id: "t-gunung", name: "Petualang", icon: "⛰️", text: "PENDAKI SANTAI", active: true },
-  { id: "t-kopi", name: "Kopi", icon: "☕", text: "NGOPI DULU", active: true },
-  { id: "t-event", name: "Event", icon: "🎉", text: "PANITIA EVENT", active: true },
-  { id: "t-kantor", name: "Kantor", icon: "💼", text: "TEAM WORK", active: true },
-  { id: "t-musik", name: "Musik", icon: "🎧", text: "SOUND ON", active: true },
-];
+/** Template bawaan = galeri artwork vektor (ilustrasi + lettering), bukan emoji. */
+export const seedTemplates: DesignTemplate[] = TEMPLATE_ART.map((a) => ({
+  id: `t-${a.id}`, name: a.name, artwork: a.id, text: "", active: true,
+}));
 
 export const seedSettings: Settings = {
   storeName: "KaosCustom.id",
