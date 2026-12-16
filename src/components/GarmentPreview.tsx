@@ -229,65 +229,259 @@ function reshapeSyariGeometry(geometry: THREE.BufferGeometry) {
   geometry.computeBoundingSphere();
 }
 
-/** Band kerah prosedural berwarna zona kerah. Model CC0 tidak punya
- *  varian kerah, jadi crew/V/polo/mandarin dibangun sebagai geometri
- *  tambahan yang mengikuti leher model. V-neck berupa pipa mengikuti
- *  garis V di dada, polo berupa band + placket + dua flap + kancing,
- *  sehingga terbaca beda dari crew pada render depan. */
-function makeCollar(collar: CollarType, garment: GarmentType, colorHex: string) {
+/* Kerah sebagai patch permukaan, bukan geometri melayang.
+ *
+ * Versi lama membangun pipa V / band / placket dari koordinat tetap
+ * (z ~0,34) padahal permukaan dada model hanya z ~0,12-0,27 di area
+ * leher, jadi kerah melayang jauh di depan dada dan terlihat seperti
+ * syal/tali (V-neck) atau bergeser (polo). Sekarang semua bagian
+ * kerah adalah patch datar yang tiap titiknya diproyeksikan ke mesh
+ * dengan raycast barycentric yang sama seperti patch desain: trim V
+ * rata mengikuti lengkung dada, placket tepat di x=0 menempel dada,
+ * flap polo rata di bahu/dada atas. Karena patch jadi child model,
+ * kerah ikut berputar/zoom dan tertutup badan dari belakang. */
+type SurfaceHit = { pos: THREE.Vector3; normal: THREE.Vector3 };
+type SurfaceProjector = (x: number, y: number, offset: number, back?: boolean) => SurfaceHit;
+
+function makeSurfaceProjector(geometry: THREE.BufferGeometry): SurfaceProjector {
+  const pos = geometry.attributes.position;
+  const nor = geometry.attributes.normal;
+  const index = geometry.index;
+  const triCount = index ? index.count / 3 : pos.count / 3;
+  const vid = (t: number, k: number) => (index ? index.getX(t * 3 + k) : t * 3 + k);
+  const front: number[] = [], backTris: number[] = [];
+  for (let t = 0; t < triCount; t++) {
+    const a = vid(t, 0), b = vid(t, 1), c = vid(t, 2);
+    const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
+    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+    const nz = nor ? (nor.getZ(a) + nor.getZ(b) + nor.getZ(c)) / 3 : 0;
+    if (Math.abs(cx) > 0.5 || cy < 0.3 || cy > 1.02) continue;
+    if (nz > 0.12 && cz > 0) front.push(t);
+    else if (nz < -0.12 && cz < 0) backTris.push(t);
+  }
+  return (x, y, offset, back = false) => {
+    let best: { z: number; nx: number; ny: number; nz: number } | null = null;
+    for (const t of back ? backTris : front) {
+      const ia = vid(t, 0), ib = vid(t, 1), ic = vid(t, 2);
+      const ax = pos.getX(ia), ay = pos.getY(ia), bx = pos.getX(ib), by = pos.getY(ib);
+      const cx2 = pos.getX(ic), cy2 = pos.getY(ic);
+      const den = (by - cy2) * (ax - cx2) + (cx2 - bx) * (ay - cy2);
+      if (Math.abs(den) < 1e-9) continue;
+      const wa = ((by - cy2) * (x - cx2) + (cx2 - bx) * (y - cy2)) / den;
+      const wb = ((cy2 - ay) * (x - cx2) + (ax - cx2) * (y - cy2)) / den;
+      const wc = 1 - wa - wb;
+      if (wa < -0.002 || wb < -0.002 || wc < -0.002) continue;
+      const z = wa * pos.getZ(ia) + wb * pos.getZ(ib) + wc * pos.getZ(ic);
+      if (!best || (back ? z < best.z : z > best.z)) {
+        best = {
+          z,
+          nx: nor ? wa * nor.getX(ia) + wb * nor.getX(ib) + wc * nor.getX(ic) : 0,
+          ny: nor ? wa * nor.getY(ia) + wb * nor.getY(ib) + wc * nor.getY(ic) : 0,
+          nz: nor ? wa * nor.getZ(ia) + wb * nor.getZ(ib) + wc * nor.getZ(ic) : back ? -1 : 1,
+        };
+      }
+    }
+    if (!best) {
+      // Di atas lubang leher tidak ada permukaan dada; pakai lengkung
+      // dada pendekatan supaya patch bukaan V tetap mengikuti badan.
+      const z = 0.47 - 0.43 * y - 0.5 * x * x;
+      best = { z: back ? -z : z, nx: 0, ny: 0, nz: back ? -1 : 1 };
+    }
+    const nl = Math.hypot(best.nx, best.ny, best.nz) || 1;
+    const normal = new THREE.Vector3(best.nx / nl, best.ny / nl, best.nz / nl);
+    return {
+      pos: new THREE.Vector3(x, y, best.z).addScaledVector(normal, offset),
+      normal,
+    };
+  };
+}
+
+function patchGeometry(positions: number[], normals: number[], indices: number[]) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
+  return geo;
+}
+
+/** Pita rata mengikuti garis tengah XY, diproyeksikan ke permukaan. */
+function buildRibbon(project: SurfaceProjector, pts: [number, number][], width: number, offset: number, back = false) {
+  const line: [number, number][] = [];
+  for (let s = 0; s < pts.length - 1; s++) {
+    const [ax, ay] = pts[s], [bx, by] = pts[s + 1];
+    const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 0.02));
+    for (let i = 0; i < steps; i++) line.push([ax + ((bx - ax) * i) / steps, ay + ((by - ay) * i) / steps]);
+  }
+  line.push(pts[pts.length - 1]);
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  line.forEach(([x, y], i) => {
+    const [px, py] = line[Math.max(0, i - 1)];
+    const [qx, qy] = line[Math.min(line.length - 1, i + 1)];
+    const dl = Math.hypot(qx - px, qy - py) || 1;
+    const perpX = -(qy - py) / dl, perpY = (qx - px) / dl;
+    [-1, 1].forEach((sgn) => {
+      const hit = project(x + perpX * (width / 2) * sgn, y + perpY * (width / 2) * sgn, offset, back);
+      positions.push(hit.pos.x, hit.pos.y, hit.pos.z);
+      normals.push(hit.normal.x, hit.normal.y, hit.normal.z);
+    });
+    if (i > 0) {
+      const a = (i - 1) * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  });
+  return patchGeometry(positions, normals, indices);
+}
+
+/** Patch grid ter-clip poligon XY, diproyeksikan ke permukaan. */
+function buildPolygonPatch(project: SurfaceProjector, outline: [number, number][], offset: number, step = 0.01) {
+  const xs = outline.map((p) => p[0]), ys = outline.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const inside = (x: number, y: number) => {
+    let c = false;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const [xi, yi] = outline[i], [xj, yj] = outline[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  const vmap = new Map<string, number>();
+  const vid = (x: number, y: number) => {
+    const key = `${x.toFixed(4)},${y.toFixed(4)}`;
+    let id = vmap.get(key);
+    if (id === undefined) {
+      const hit = project(x, y, offset);
+      id = positions.length / 3;
+      positions.push(hit.pos.x, hit.pos.y, hit.pos.z);
+      normals.push(hit.normal.x, hit.normal.y, hit.normal.z);
+      vmap.set(key, id);
+    }
+    return id;
+  };
+  for (let y = y0; y < y1 - 1e-9; y += step) {
+    for (let x = x0; x < x1 - 1e-9; x += step) {
+      if (!inside(x + step / 2, y + step / 2)) continue;
+      const a = vid(x, y), b = vid(x + step, y), c = vid(x + step, y + step), d = vid(x, y + step);
+      indices.push(a, b, c, a, c, d);
+    }
+  }
+  return patchGeometry(positions, normals, indices);
+}
+
+/** Patch persegi panjang grid (placket polo), tepat di tengah dada. */
+function buildRectPatch(project: SurfaceProjector, x0: number, x1: number, y0: number, y1: number, offset: number) {
+  const nx = 8, ny = 32;
+  const positions: number[] = [], normals: number[] = [], indices: number[] = [];
+  for (let j = 0; j <= ny; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const hit = project(x0 + ((x1 - x0) * i) / nx, y0 + ((y1 - y0) * j) / ny, offset);
+      positions.push(hit.pos.x, hit.pos.y, hit.pos.z);
+      normals.push(hit.normal.x, hit.normal.y, hit.normal.z);
+    }
+  }
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i;
+      indices.push(a, a + 1, a + nx + 2, a, a + nx + 2, a + nx + 1);
+    }
+  }
+  return patchGeometry(positions, normals, indices);
+}
+
+/** Kerah crew/V/polo/mandarin. Crew, V, dan polo berupa patch permukaan
+ *  (lihat catatan di atas); mandarin syar'i tetap band silinder tertutup
+ *  mengelilingi leher karena memang bentuknya tegak. */
+function makeCollar(collar: CollarType, garment: GarmentType, colorHex: string, geometry?: THREE.BufferGeometry) {
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color(colorHex), roughness: 0.94, metalness: 0,
-    side: THREE.DoubleSide,
+    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
   });
+  // Bayangan bukaan V: warna zona kerah digelapkan. Faktor disimpan di
+  // userData agar update warna zona ikut menggelapkannya.
+  const darkMaterial = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(colorHex).multiplyScalar(0.38), roughness: 0.98, metalness: 0,
+    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
+  });
+  darkMaterial.userData.darkFactor = 0.38;
   const group = new THREE.Group();
-  const syari = garment === "kaos_syari";
-  const neckY = syari ? 1.04 : 0.86;
-  const neckR = syari ? 0.195 : 0.205;
-  if (collar === "mandarin" || collar === "crew" || collar === "polo") {
-    const h = collar === "mandarin" ? 0.2 : collar === "polo" ? 0.13 : 0.07;
+  const addPatch = (geo: THREE.BufferGeometry, mat: THREE.Material = material) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 3;
+    group.add(mesh);
+    return mesh;
+  };
+
+  if (collar === "mandarin" || !geometry) {
+    const syari = garment === "kaos_syari";
+    const neckY = syari ? 1.04 : 0.86;
+    const neckR = syari ? 0.195 : 0.205;
+    const h = collar === "mandarin" ? 0.2 : 0.07;
     const band = new THREE.Mesh(
       new THREE.CylinderGeometry(neckR, neckR + 0.03, h, 48, 1, true), material);
     band.scale.set(1, 1, 0.72);
     band.position.set(0, neckY, -0.04);
     group.add(band);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(neckR, collar === "crew" ? 0.028 : 0.018, 10, 48), material);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(neckR, 0.02, 10, 48), material);
     rim.rotation.x = Math.PI / 2;
     rim.scale.set(1, 0.72, 1);
     rim.position.set(0, neckY + h / 2, -0.04);
     group.add(rim);
+    return { collar: group, material, materials: [material] };
+  }
+
+  const project = makeSurfaceProjector(geometry);
+  // Garis leher belakang untuk semua kerah kaos: pita rata di punggung
+  // atas mengikuti lengkung leher belakang model.
+  const backPts: [number, number][] = [];
+  for (let i = 0; i <= 16; i++) {
+    const x = -0.21 + (0.42 * i) / 16;
+    backPts.push([x, 0.9 + 0.8 * x * x]);
+  }
+  addPatch(buildRibbon(project, backPts, collar === "polo" ? 0.075 : 0.045, 0.011, true));
+
+  if (collar === "crew") {
+    // Trim leher depan mengikuti lengkung crew model (tengah y~0,82,
+    // sisi leher y~0,90), rata menempel dada.
+    const pts: [number, number][] = [];
+    for (let i = 0; i <= 16; i++) {
+      const x = -0.21 + (0.42 * i) / 16;
+      pts.push([x, 0.795 + 1.9 * x * x]);
+    }
+    addPatch(buildRibbon(project, pts, 0.05, 0.011));
   }
   if (collar === "vneck") {
-    const pts = [
-      new THREE.Vector3(-0.20, 0.90, 0.10), new THREE.Vector3(-0.15, 0.74, 0.24),
-      new THREE.Vector3(0, 0.52, 0.34),
-      new THREE.Vector3(0.15, 0.74, 0.24), new THREE.Vector3(0.20, 0.90, 0.10),
-      new THREE.Vector3(0.19, 0.94, -0.12), new THREE.Vector3(0, 0.96, -0.20),
-      new THREE.Vector3(-0.19, 0.94, -0.12), new THREE.Vector3(-0.20, 0.90, 0.10),
-    ];
-    const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 72, 0.032, 10, false), material);
-    group.add(tube);
+    // Bukaan V gelap di bawah trim, lalu dua trim simetris dari sisi
+    // leher bertemu di tengah dada atas (0, 0,565).
+    addPatch(buildPolygonPatch(project, [
+      [-0.21, 0.91], [-0.12, 0.845], [0, 0.82], [0.12, 0.845], [0.21, 0.91], [0, 0.57],
+    ], 0.008, 0.012), darkMaterial);
+    addPatch(buildRibbon(project, [[-0.215, 0.915], [0, 0.565]], 0.05, 0.013));
+    addPatch(buildRibbon(project, [[0.215, 0.915], [0, 0.565]], 0.05, 0.013));
   }
   if (collar === "polo") {
-    // Placket kancing di dada tengah + dua flap kerah segitiga.
-    const placket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.025), material);
-    placket.position.set(0, 0.62, 0.335);
-    placket.rotation.x = 0.10;
-    group.add(placket);
-    const buttonMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-    [0.72, 0.60, 0.48].forEach((y) => {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), buttonMat);
-      b.position.set(0, y, 0.355);
+    // Placket rata tepat di tengah dada + kancing menempel permukaan.
+    addPatch(buildRectPatch(project, -0.055, 0.055, 0.48, 0.8, 0.01));
+    const buttonMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45, metalness: 0 });
+    [0.72, 0.62, 0.52].forEach((y) => {
+      const hit = project(0, y, 0.014);
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.017, 16, 12), buttonMat);
+      b.scale.set(1, 1, 0.45);
+      b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal);
+      b.position.copy(hit.pos);
+      b.renderOrder = 4;
       group.add(b);
     });
-    [-1, 1].forEach((sgn) => {
-      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.05, 0.16), material);
-      flap.position.set(sgn * 0.14, 0.83, 0.16);
-      flap.rotation.set(0.5, sgn * -0.45, sgn * 0.35);
-      group.add(flap);
-    });
+    // Dua flap kerah polo dilipat rata di bahu/dada atas, simetris,
+    // ujungnya turun mendekati placket.
+    addPatch(buildPolygonPatch(project, [
+      [-0.035, 0.865], [-0.22, 0.925], [-0.275, 0.8], [-0.2, 0.735], [-0.055, 0.705], [-0.045, 0.79],
+    ], 0.014, 0.008));
+    addPatch(buildPolygonPatch(project, [
+      [0.035, 0.865], [0.22, 0.925], [0.275, 0.8], [0.2, 0.735], [0.055, 0.705], [0.045, 0.79],
+    ], 0.014, 0.008));
   }
-  return { collar: group, material };
+  return { collar: group, material, materials: [material, darkMaterial] };
 }
 
 /** Preview 3D: GLB dari /models + desain sebagai tekstur canvas pada patch
@@ -565,7 +759,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     u.uPatternColor.value.set(patternColor);
     u.uPattern.value = PATTERN_INDEX[pattern];
     u.uGarment.value = GARMENT_INDEX[garment];
-    collarMatsRef.current.forEach((m) => m.color.set(zoneColors?.collar ?? colorHex));
+    collarMatsRef.current.forEach((m) => m.color.set(zoneColors?.collar ?? colorHex).multiplyScalar(m.userData.darkFactor ?? 1));
   }, [zoneColors, pattern, patternColor, garment, colorHex, loaded]);
 
   // Kerah prosedural dibangun ulang saat jenis kerah/pakaian berubah.
@@ -581,9 +775,16 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     const effective: CollarType | undefined =
       garment === "kaos_syari" ? "mandarin" : garment === "hoodie" ? undefined : collar;
     if (effective) {
-      const built = makeCollar(effective, garment, zoneColors?.collar ?? colorHex);
+      let bodyGeo: THREE.BufferGeometry | undefined;
+      model.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && (!bodyGeo || mesh.geometry.attributes.position.count > bodyGeo.attributes.position.count)) {
+          bodyGeo = mesh.geometry;
+        }
+      });
+      const built = makeCollar(effective, garment, zoneColors?.collar ?? colorHex, bodyGeo);
       collarGroupRef.current = built.collar;
-      collarMatsRef.current = [built.material];
+      collarMatsRef.current = built.materials;
       model.add(built.collar);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
