@@ -727,7 +727,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       )}
       {viewMode === "texture" && (
         <TextureView garment={garment} colorHex={colorHex} zoneColors={zoneColors}
-          pattern={pattern} patternColor={patternColor} collar={collar} layers={layers} />
+          pattern={pattern} patternColor={patternColor} collar={collar} layers={layers} showPrintArea={showPrintArea} />
       )}
       {layers.length > 0 && viewMode === "3d" && (
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-3 py-1 text-xs font-extrabold text-brand">
@@ -786,9 +786,9 @@ function FallbackGarment({ garment, colorHex, angle }: { garment: GarmentType; c
 /** Mode Texture: pola 2D datar depan (dan belakang bila ada desain
  *  belakang) berisi warna zona, pola, dan elemen desain pada posisi
  *  presetnya — untuk cek desain sebelum produksi. */
-function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, collar, layers }: {
+function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, collar, layers, showPrintArea }: {
   garment: GarmentType; colorHex: string; zoneColors?: ZoneColors;
-  pattern: PatternType; patternColor: string; collar?: CollarType; layers: DesignLayer[];
+  pattern: PatternType; patternColor: string; collar?: CollarType; layers: DesignLayer[]; showPrintArea: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [, setTick] = useState(0);
@@ -1041,14 +1041,16 @@ function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, col
       }
 
       // Garis jahitan bahu & area cetak tipis.
-      g.save();
-      g.strokeStyle = "rgba(15,23,42,.18)";
-      g.lineWidth = 1.2;
-      g.setLineDash([4, 4]);
-      const printW = bw * 0.62, printH = bh * 0.48;
-      const printY = topY + (collar === "polo" && side === "front" ? 118 : 96);
-      g.strokeRect(cx - printW / 2, printY, printW, printH);
-      g.restore();
+      if (showPrintArea) {
+        g.save();
+        g.strokeStyle = "rgba(15,23,42,.18)";
+        g.lineWidth = 1.2;
+        g.setLineDash([4, 4]);
+        const printW = bw * 0.62, printH = bh * 0.48;
+        const printY = topY + (collar === "polo" && side === "front" ? 118 : 96);
+        g.strokeRect(cx - printW / 2, printY, printW, printH);
+        g.restore();
+      }
 
       // Elemen desain pada posisi preset (ruang pakaian 0-100).
       for (const l of layers) {
@@ -1105,7 +1107,7 @@ function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, col
       g.textBaseline = "middle";
       g.fillText(label, cx, lyPill + 16);
     });
-  }, [garment, colorHex, zoneColors, pattern, patternColor, collar, layers, hasBack]);
+  }, [garment, colorHex, zoneColors, pattern, patternColor, collar, layers, hasBack, showPrintArea]);
 
   return (
     <div className="absolute inset-0 grid place-items-center bg-[#eef2f8]">

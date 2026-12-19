@@ -32,6 +32,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const [patternColor, setPatternColor] = useState("#ffffff");
   const [collar, setCollar] = useState<CollarType>("crew");
   const [viewMode, setViewMode] = useState<"3d" | "texture">("3d");
+  const [showGuides, setShowGuides] = useState(true);
   const snapshotRef = useRef<(() => void) | null>(null);
   // Default bersih: SATU elemen artwork template tengah (ilustrasi +
   // lettering jadi satu gambar), tanpa elemen bawaan lain yang bertumpuk.
@@ -135,7 +136,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div>
-          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea heightClass={present ? "h-[520px]" : "h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={effectiveCollar} viewMode={viewMode} snapshotRef={snapshotRef} />
+          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea={showGuides} heightClass={present ? "h-[520px]" : "h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={effectiveCollar} viewMode={viewMode} snapshotRef={snapshotRef} />
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {ANGLES.map(([label, a, z]) => (
               <button key={label} className={`chip ${angle === a && zoom === z ? "chip-active" : ""}`} onClick={() => { setAngle(a); setZoom(z); }}>{label}</button>
@@ -147,6 +148,9 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
           <div className="mt-2 flex flex-wrap gap-2">
             <button className={`chip ${viewMode === "3d" ? "chip-active" : ""}`} onClick={() => setViewMode("3d")}>Mode 3D</button>
             <button className={`chip ${viewMode === "texture" ? "chip-active" : ""}`} onClick={() => setViewMode("texture")}>Mode Texture</button>
+            <button className="chip" aria-pressed={showGuides} onClick={() => setShowGuides((v) => !v)}>
+              {showGuides ? "Sembunyikan Garis Bantu" : "Tampilkan Garis Bantu"}
+            </button>
             <button className="chip" onClick={() => {
               setViewMode("3d");
               // Beri satu frame agar canvas 3D tampil sebelum capture.
@@ -154,7 +158,10 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
               toast("Preview PNG diunduh");
             }}>Unduh Preview</button>
           </div>
-          <p className="mt-2 text-sm text-slate-500">Garis putus-putus adalah batas area cetak. Seret untuk memutar 360°, roda mouse / pinch / tombol + − untuk zoom.</p>
+          <p className="mt-2 text-sm text-slate-500">
+            {showGuides ? "Garis putus-putus adalah batas area cetak. " : ""}
+            Seret untuk memutar 360°, roda mouse / pinch / tombol + − untuk zoom.
+          </p>
           <div className="mt-2 text-sm text-slate-600">
             <div><b className="text-ink">{product.name}</b></div>
             <div>{GARMENT_LABEL[product.garment]}, warna {colorName}, {price.qty} pcs</div>
