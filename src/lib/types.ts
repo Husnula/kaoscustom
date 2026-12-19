@@ -73,15 +73,13 @@ export const MODEL_FILE: Record<GarmentType, string> = {
   hoodie: "/models/hoodie.glb",
   kaos_syari: "/models/kaos-syari.glb",
 };
-/** Aset 3D varian kerah kaos lengan pendek: crew = White Crew Neck
- *  Mint CC0, vneck = V-Neck T-Shirt Mint CC0 (asetnya sendiri).
- *  Polo memakai basis crew yang sama; kerah polo-nya geometri 3D
- *  yang digambar GarmentPreview (makePoloCollar), bukan file model
- *  terpisah. Lihat public/models/README.md. */
+/** Tiap varian kerah kaos lengan pendek memakai aset 3D Mint CC0
+ *  sendiri: crew = White Crew Neck T-Shirt, vneck = V-Neck T-Shirt,
+ *  polo = White Polo Shirt. Lihat public/models/README.md. */
 export const SHORT_SLEEVE_MODEL_FILE: Record<"crew" | "vneck" | "polo", string> = {
   crew: "/models/kaos-pendek.glb",
   vneck: "/models/kaos-pendek-vneck.glb",
-  polo: "/models/kaos-pendek.glb",
+  polo: "/models/kaos-pendek-polo.glb",
 };
 export const SIZES: Size[] = ["S", "M", "L", "XL", "XXL"];
 export const SIZE_GUIDE: Record<Size, string> = {

@@ -1,13 +1,10 @@
 # Model 3D Pakaian (`public/models/`)
 
-Enam model `.glb` untuk preview 3D Studio (Three.js): satu per jenis
-pakaian, plus aset V-neck tersendiri untuk kaos lengan pendek. Varian
-Polo tidak punya file model sendiri — kerah polo-nya geometri 3D yang
-digambar frontend di atas basis crew-neck (`makePoloCollar` di
-`src/components/GarmentPreview.tsx`). File binary **ikut di-commit**
-supaya build static export di Cloudflare Pages tidak perlu mengunduh
-apa pun saat deploy. Setelah menjalankan script unduhan, commit `.glb`
-barunya:
+Tujuh model `.glb` untuk preview 3D Studio (Three.js): satu per jenis
+pakaian, dan kaos lengan pendek punya tiga aset varian kerah sendiri
+(crew-neck, V-neck, Polo). File binary **ikut di-commit** supaya build
+static export di Cloudflare Pages tidak perlu mengunduh apa pun saat
+deploy. Setelah menjalankan script unduhan, commit `.glb` barunya:
 
 ```bash
 git add public/models/*.glb
@@ -24,7 +21,7 @@ node scripts/download-models.mjs --force   # unduh ulang semua
 
 Script mengambil URL GLB dari halaman model Mint, memvalidasi magic
 bytes `glTF`, dan melaporkan kegagalan per model tanpa menghentikan
-yang lain. Bila file V-neck belum ada di server, preview otomatis
+yang lain. Bila file varian kerah belum ada di server, preview otomatis
 fallback ke model crew-neck dengan badge pemberitahuan; bila model
 utama kosong, preview memakai ilustrasi SVG.
 
@@ -38,6 +35,7 @@ atribusi wajib.
 |---|---|---|---|---|---|
 | `kaos-pendek.glb` | Kaos pendek crew-neck | White Crew Neck T-Shirt | https://mint.gg/free-3d-models/white-crew-neck-t-shirt | CC0 | ±1,11 MB |
 | `kaos-pendek-vneck.glb` | Kaos pendek V-neck | V-Neck T-Shirt | https://mint.gg/free-3d-models/v-neck-t-shirt | CC0 | ±1,05 MB |
+| `kaos-pendek-polo.glb` | Kaos pendek Polo | White Polo Shirt | https://mint.gg/free-3d-models/white-polo-shirt | CC0 | ±1,35 MB |
 | `kaos-panjang.glb` | Kaos lengan panjang | Long Sleeve T-Shirt | https://mint.gg/free-3d-models/long-sleeve-t-shirt | CC0 | ±1,13 MB |
 | `sweater.glb` | Sweater | Crewneck Sweatshirt | https://mint.gg/free-3d-models/crewneck-sweatshirt | CC0 | ±1,79 MB |
 | `hoodie.glb` | Hoodie | White Hoodie | https://mint.gg/free-3d-models/white-hoodie | CC0 | ±1,24 MB |
@@ -58,11 +56,12 @@ siap, cukup timpa file ini — nama file dan path di database
 - Model Mint: 1 mesh, 1 material, tekstur kain terang. Frontend melepas
   `baseColorTexture` agar warna pilihan persis (bukan dikalikan tekstur),
   mempertahankan normal/roughness map untuk detail lipatan.
-- Varian Polo memakai basis `kaos-pendek.glb`; band kerah, flap
-  terlipat, placket, dan kancingnya geometri 3D buatan frontend yang
-  menempel permukaan model crew dan mengikuti warna zona kerah.
+- Tiga varian kaos lengan pendek (crew-neck, V-neck, Polo) masing-masing
+  memakai GLB Mint CC0 sendiri dengan ruang model yang sama (y ±0,95);
+  kerah lipat, placket, dan kancing polo menyatu di mesh `kaos-pendek-polo.glb`.
 - Pewarnaan per zona (badan/lengan/kerah/manset) prosedural dari posisi
-  lokal model di shader.
+  lokal model di shader; ambang kerah/manset Polo disesuaikan di
+  `ZONE_GLSL` (`uVariant == 2`).
 - Desain ditempel via CanvasTexture/decal projection di sisi depan/belakang;
   area cetak depan hoodie berhenti di atas kantong kangaroo.
-- Muat model secara lazy per jenis pakaian/varian terpilih; total keenamnya ±8,5 MB.
+- Muat model secara lazy per jenis pakaian/varian terpilih; total ketujuhnya ±9,8 MB.

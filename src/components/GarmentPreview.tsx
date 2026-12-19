@@ -71,7 +71,13 @@ vec3 zoneColor(vec3 p) {
                 * zss(0.54, 0.60, p.y) * (1.0 - zss(0.90, 0.96, p.y));
     collar = max(collar * (1.0 - zss(0.60, 0.72, p.y)), vtrim);
   }
-  if (uVariant == 2) collar = 0.0; // kerah polo = geometri 3D di atas basis crew
+  if (uVariant == 2) {
+    // Polo Mint: band kerah mengelilingi leher + dua flap lipat di dada
+    // atas; placket dan kancing di tengah dada tetap warna badan.
+    float band = zss(0.80, 0.86, p.y) * (1.0 - zss(0.21, 0.30, ax));
+    float flap = zss(0.645, 0.705, p.y) * (1.0 - zss(0.17, 0.275, ax)) * zss(0.10, 0.19, p.z);
+    collar = max(band, flap);
+  }
   if (uGarment == 3) {
     float hood = zss(0.55, 0.75, p.y) * (1.0 - zss(-0.02, 0.16, p.z))
                * (1.0 - zss(0.30, 0.44, ax));
@@ -79,7 +85,8 @@ vec3 zoneColor(vec3 p) {
   }
   // Manset: ujung lengan. Hem bawah badan memakai warna manset juga.
   float cuff = 0.0;
-  if (uGarment == 0) cuff = zss(uVariant == 1 ? 0.60 : 0.68, uVariant == 1 ? 0.70 : 0.78, ax) * zss(0.10, 0.28, p.y);
+  if (uGarment == 0) cuff = zss(uVariant == 1 ? 0.60 : uVariant == 2 ? 0.61 : 0.68, uVariant == 1 ? 0.70 : uVariant == 2 ? 0.68 : 0.78, ax)
+                       * zss(uVariant == 2 ? 0.0 : 0.10, uVariant == 2 ? 0.06 : 0.28, p.y);
   else cuff = sleeve * (1.0 - zss(mix(-0.80, -1.02, syari), mix(-0.66, -0.86, syari), p.y));
   float hem = (1.0 - zss(mix(-0.90, -1.10, syari), mix(-0.80, -0.98, syari), p.y)) * (1.0 - sleeve);
   cuff = max(cuff, hem * 0.9);
@@ -239,10 +246,9 @@ function reshapeSyariGeometry(geometry: THREE.BufferGeometry) {
   geometry.computeBoundingSphere();
 }
 
-/* Crew-neck dan V-neck memakai aset 3D-nya sendiri. Polo digambar
- * ulang sebagai geometri kerah 3D di atas basis crew (makePoloCollar
- * di bawah) setelah model polo vinish terbukti tidak tertolong.
- * Band mandarin tertutup untuk kaos syar'i tetap seperti sebelumnya. */
+/* Crew-neck, V-neck, dan Polo masing-masing memakai aset GLB Mint CC0
+ * sendiri. Band mandarin tertutup untuk kaos syar'i tetap tambahan
+ * geometri di atas model lengan panjang hasil reshape. */
 function makeMandarinCollar(colorHex: string) {
   const material = new THREE.MeshStandardMaterial({
     color: new THREE.Color(colorHex), roughness: 0.94, metalness: 0,
@@ -263,40 +269,7 @@ function makeMandarinCollar(colorHex: string) {
   return { collar: group, materials: [material] };
 }
 
-/**
- * Kerah polo digambar ulang dari nol di atas basis kaos lengan pendek
- * Mint (siluet/lengan/lipatan crew-neck yang sudah terbukti bagus).
- * Model polo vinish ditinggalkan: proporsinya lebar kotak dan reshape
- * runtime tetap terlihat jelek di mata user. Geometri kerah di sini
- * sungguhan berketebalan, bukan patch datar dan bukan pipa:
- * - band kerah mengelilingi leher mengikuti bukaan leher model crew
- *   (busur belakang/samping; sektor depan ditutup flap);
- * - dua flap terlipat extruded yang turun simetris di dada atas,
- *   ujung runcing mengarah ke placket, sisi bawah lebih gelap;
- * - placket tebal rata menempel permukaan dada tepat di tengah
- *   (proyeksi raycast ke mesh, seperti patch desain), turun dari
- *   leher ke y 0,46 sehingga tidak menutup area cetak (atas 0,43);
- * - dua kancing kecil proporsional (diameter ~1,4 cm skala model)
- *   sejajar di tengah placket, warna netral kontras warna kerah.
- * Proporsi mengikuti foto referensi polo putih user dan diiterasi
- * lewat render proyeksi geometri depan/45/belakang Navy & Putih.
- * Semua bagian child model: ikut putar/zoom, tertutup badan dari
- * belakang, warna mengikuti zona kerah (userData.factor = penggelap
- * sisi bawah/bukaan; userData.button = warna netral kancing).
- */
 type CollarMaterial = THREE.MeshStandardMaterial & { userData: { factor?: number; button?: boolean } };
-function collarMaterials(colorHex: string) {
-  const mk = (factor: number, button = false): CollarMaterial => {
-    const m = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colorHex), roughness: 0.94, metalness: 0,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2,
-    }) as CollarMaterial;
-    m.userData.factor = factor;
-    m.userData.button = button;
-    return m;
-  };
-  return { top: mk(0.9), under: mk(0.66), opening: mk(0.5), stitch: mk(0.78), button: mk(1, true) };
-}
 export function applyCollarColor(materials: THREE.MeshStandardMaterial[], colorHex: string) {
   for (const m of materials as CollarMaterial[]) {
     if (m.userData.button) {
@@ -307,236 +280,6 @@ export function applyCollarColor(materials: THREE.MeshStandardMaterial[], colorH
       m.color.set(colorHex).multiplyScalar(m.userData.factor ?? 1);
     }
   }
-}
-
-/** Proyektor titik (x,y) ke permukaan depan mesh (barycentric, sama
- *  seperti buildPrintPatch), digeser sepanjang normal. */
-function makeFrontProjector(geometry: THREE.BufferGeometry) {
-  const pos = geometry.attributes.position;
-  const nor = geometry.attributes.normal;
-  const index = geometry.index;
-  const triCount = index ? index.count / 3 : pos.count / 3;
-  const vid = (t: number, k: number) => (index ? index.getX(t * 3 + k) : t * 3 + k);
-  const tris: number[] = [];
-  for (let t = 0; t < triCount; t++) {
-    const a = vid(t, 0), b = vid(t, 1), c = vid(t, 2);
-    const cy = (pos.getY(a) + pos.getY(b) + pos.getY(c)) / 3;
-    const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
-    const nz = nor ? (nor.getZ(a) + nor.getZ(b) + nor.getZ(c)) / 3 : 1;
-    if (cy > 0.35 && nz > 0.15 && cz > 0) tris.push(t);
-  }
-  return (x: number, y: number, off: number) => {
-    let best: { z: number; n: THREE.Vector3 } | null = null;
-    for (const t of tris) {
-      const ia = vid(t, 0), ib = vid(t, 1), ic = vid(t, 2);
-      const ax = pos.getX(ia), ay = pos.getY(ia), bx = pos.getX(ib), by = pos.getY(ib), cx = pos.getX(ic), cy = pos.getY(ic);
-      const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-      if (Math.abs(den) < 1e-9) continue;
-      const wa = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den;
-      const wb = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den;
-      const wc = 1 - wa - wb;
-      if (wa < -0.003 || wb < -0.003 || wc < -0.003) continue;
-      const z = wa * pos.getZ(ia) + wb * pos.getZ(ib) + wc * pos.getZ(ic);
-      if (!best || z > best.z) {
-        const n = new THREE.Vector3(
-          nor ? wa * nor.getX(ia) + wb * nor.getX(ib) + wc * nor.getX(ic) : 0,
-          nor ? wa * nor.getY(ia) + wb * nor.getY(ib) + wc * nor.getY(ic) : 0,
-          nor ? wa * nor.getZ(ia) + wb * nor.getZ(ib) + wc * nor.getZ(ic) : 1,
-        ).normalize();
-        best = { z, n };
-      }
-    }
-    if (!best) {
-      const z = 0.3 - 0.55 * x * x - 0.25 * Math.max(0, y - 0.55) ** 2;
-      return { point: new THREE.Vector3(x, y, z + off), normal: new THREE.Vector3(0, 0, 1) };
-    }
-    return { point: new THREE.Vector3(x, y, best.z).addScaledVector(best.n, off), normal: best.n };
-  };
-}
-
-/** Extrude grid permukaan (rows x cols titik 3D) menjadi solid tipis:
- *  grup 0 = permukaan atas, grup 1 = bawah + sisi (lebih gelap). */
-function extrudedGrid(rows: THREE.Vector3[][], thickness: number) {
-  const cols = rows[0].length;
-  const base: THREE.Vector3[] = [];
-  rows.forEach((row) => row.forEach((p) => base.push(p)));
-  const topFaces: number[] = [], restFaces: number[] = [];
-  const quad = (a: number, b: number, d: number, e: number, flip: boolean, out: number[]) => {
-    if (flip) out.push(a, b, d, b, e, d);
-    else out.push(a, d, b, b, d, e);
-  };
-  // Arah winding ditentukan dari normal rata-rata grid agar atas
-  // menghadap keluar (+z dominan) untuk flap kiri maupun kanan.
-  const mid = base[Math.floor(base.length / 2)];
-  const right = base[Math.floor(base.length / 2) + 1].clone().sub(mid);
-  const down = base[Math.floor(base.length / 2) + cols].clone().sub(mid);
-  const flip = new THREE.Vector3().crossVectors(down, right).z < 0;
-  for (let r = 0; r < rows.length - 1; r++) {
-    for (let c = 0; c < cols - 1; c++) {
-      const a = r * cols + c, b = a + 1, d = a + cols, e = d + 1;
-      quad(a, b, d, e, flip, topFaces);
-    }
-  }
-  // Normal per titik dari permukaan atas untuk arah extrude.
-  const normals = base.map(() => new THREE.Vector3());
-  for (let i = 0; i < topFaces.length; i += 3) {
-    const [a, b, c] = [topFaces[i], topFaces[i + 1], topFaces[i + 2]];
-    const fn = new THREE.Vector3().crossVectors(
-      base[b].clone().sub(base[a]), base[c].clone().sub(base[a]));
-    normals[a].add(fn); normals[b].add(fn); normals[c].add(fn);
-  }
-  const m = base.length;
-  const top = base.map((p, i) => p.clone().addScaledVector(normals[i].clone().normalize(), thickness));
-  for (let i = 0; i < topFaces.length; i += 3) {
-    const [a, b, c] = [topFaces[i], topFaces[i + 1], topFaces[i + 2]];
-    restFaces.push(a + m, c + m, b + m);
-  }
-  const edgeCount = new Map<string, [number, number, number]>();
-  for (let i = 0; i < topFaces.length; i += 3) {
-    const tri = [topFaces[i], topFaces[i + 1], topFaces[i + 2]];
-    for (let k = 0; k < 3; k++) {
-      const a = tri[k], b = tri[(k + 1) % 3];
-      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
-      const rec = edgeCount.get(key);
-      if (rec) rec[2]++;
-      else edgeCount.set(key, [a, b, 1]);
-    }
-  }
-  edgeCount.forEach(([a, b, count]) => {
-    if (count === 1) restFaces.push(a, b, b + m, a, b + m, a + m);
-  });
-  const positions: number[] = [];
-  [...base, ...top].forEach((p) => positions.push(p.x, p.y, p.z));
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex([...topFaces, ...restFaces]);
-  geo.addGroup(0, topFaces.length, 0);
-  geo.addGroup(topFaces.length, restFaces.length, 1);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function makePoloCollar(bodyGeometry: THREE.BufferGeometry, colorHex: string) {
-  const mats = collarMaterials(colorHex);
-  const group = new THREE.Group();
-  const project = makeFrontProjector(bodyGeometry);
-  const addGrid = (rows: THREE.Vector3[][], thickness: number) => {
-    const mesh = new THREE.Mesh(extrudedGrid(rows, thickness), [mats.top, mats.under]);
-    mesh.renderOrder = 3;
-    group.add(mesh);
-    return mesh;
-  };
-  // Placket: persegi panjang tebal menempel permukaan dada, tengah.
-  const placketRows: THREE.Vector3[][] = [];
-  for (let j = 0; j <= 12; j++) {
-    const y = 0.78 - (0.32 * j) / 12;
-    placketRows.push([-0.05, -0.025, 0, 0.025, 0.05].map((x) => project(x, y, 0.014).point));
-  }
-  addGrid(placketRows, 0.014);
-  // Bukaan leher gelap di antara flap, di atas placket.
-  const openingRows: THREE.Vector3[][] = [];
-  for (let j = 0; j <= 6; j++) {
-    const t = j / 6;
-    openingRows.push(Array.from({ length: 9 }, (_, i) => {
-      const u = i / 8;
-      const xTop = -0.13 + 0.26 * u, yTop = 0.875 - 0.045 * Math.abs(xTop) / 0.13;
-      const xBot = -0.045 + 0.09 * u;
-      return project(xTop * (1 - t) + xBot * t, yTop * (1 - t) + 0.765 * t, 0.006).point;
-    }));
-  }
-  const opening = new THREE.Mesh(
-    extrudedGrid(openingRows, 0.004), [mats.opening, mats.opening]);
-  opening.renderOrder = 2;
-  group.add(opening);
-  // Flap terlipat: kurva dalam/luar eksplisit 3D. Tepi luar dimajukan
-  // dari lereng bahu agar flap terbaca di dada, bukan rebah mengikuti
-  // bahu (itu yang membuat percobaan patch datar hilang).
-  const interp3 = (curve: [number, number, number][], t: number) => {
-    const seg = t * (curve.length - 1);
-    const i = Math.min(Math.floor(seg), curve.length - 2);
-    const u = seg - i;
-    return new THREE.Vector3(
-      curve[i][0] * (1 - u) + curve[i + 1][0] * u,
-      curve[i][1] * (1 - u) + curve[i + 1][1] * u,
-      curve[i][2] * (1 - u) + curve[i + 1][2] * u,
-    );
-  };
-  for (const s of [-1, 1]) {
-    const inner: [number, number, number][] = [
-      [s * 0.14, 0.885, 0.09], [s * 0.1, 0.83, 0.15], [s * 0.066, 0.75, 0.22],
-      [s * 0.052, 0.69, 0.26], [s * 0.062, 0.645, 0.29],
-    ];
-    const outer: [number, number, number][] = [
-      [s * 0.265, 0.84, 0.135], [s * 0.28, 0.785, 0.19], [s * 0.255, 0.725, 0.24],
-      [s * 0.185, 0.68, 0.275], [s * 0.062, 0.645, 0.29],
-    ];
-    const rows: THREE.Vector3[][] = [];
-    for (let j = 0; j <= 16; j++) {
-      const t = j / 16;
-      const a = interp3(inner, t), b = interp3(outer, t);
-      rows.push(Array.from({ length: 9 }, (_, i) => {
-        const u = i / 8;
-        const p = a.clone().lerp(b, u);
-        p.z += 0.018 * Math.sin(Math.PI * u) * (1 - t);
-        return p;
-      }));
-    }
-    addGrid(rows, 0.02);
-    // Garis jahit di sepanjang tepi luar/bawah flap.
-    const stitchPts = outer.map(([x, y, z]) => new THREE.Vector3(x * 0.97, y + 0.012, z + 0.024));
-    const stitch = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(stitchPts), 32, 0.0035, 6),
-      mats.stitch);
-    stitch.renderOrder = 4;
-    group.add(stitch);
-  }
-  // Band kerah mengelilingi leher (busur belakang + samping; sektor
-  // depan ditutup flap/placket). Penampang kotak mengikuti elips
-  // bukaan leher model crew.
-  {
-    const segs = 64;
-    const positions: number[] = [];
-    const indices: number[] = [];
-    for (let i = 0; i <= segs; i++) {
-      const th = 0.72 + (i / segs) * (Math.PI * 2 - 1.44);
-      const x = Math.sin(th) * 0.215;
-      const z = Math.cos(th) * 0.16 - 0.082;
-      const y = 0.855 + 0.06 * (0.5 - 0.5 * Math.cos(th));
-      const rx = Math.sin(th), rz = Math.cos(th);
-      positions.push(
-        x - rx * 0.01, y - 0.045, z - rz * 0.01,
-        x + rx * 0.04, y - 0.06, z + rz * 0.04,
-        x + rx * 0.032, y + 0.018, z + rz * 0.032,
-        x - rx * 0.015, y + 0.026, z - rz * 0.015,
-      );
-    }
-    for (let i = 0; i < segs; i++) {
-      const a = i * 4, b = (i + 1) * 4;
-      for (let k = 0; k < 4; k++) {
-        const k2 = (k + 1) % 4;
-        indices.push(a + k, b + k, a + k2, b + k, b + k2, a + k2);
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    const band = new THREE.Mesh(geo, mats.top);
-    band.renderOrder = 3;
-    group.add(band);
-  }
-  // Kancing kecil proporsional di tengah placket.
-  for (const cy of [0.695, 0.585]) {
-    const { point, normal } = project(0, cy, 0.03);
-    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.012, 24), mats.button);
-    btn.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), normal);
-    btn.position.copy(point);
-    btn.renderOrder = 4;
-    group.add(btn);
-  }
-  const materials = [mats.top, mats.under, mats.opening, mats.stitch, mats.button];
-  applyCollarColor(materials, colorHex);
-  return { collar: group, materials };
 }
 
 /** Preview 3D: GLB dari /models + desain sebagai tekstur canvas pada patch
@@ -550,7 +293,6 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
   const matsRef = useRef<THREE.MeshStandardMaterial[]>([]);
   const collarMatsRef = useRef<THREE.MeshStandardMaterial[]>([]);
   const modelRef = useRef<THREE.Object3D | null>(null);
-  const bodyGeometryRef = useRef<THREE.BufferGeometry | null>(null);
   const collarGroupRef = useRef<THREE.Group | null>(null);
   const renderRef = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null>(null);
   const uniformsRef = useRef({
@@ -777,7 +519,6 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         modelRef.current = model;
         if (bodyMesh) {
           const bm = bodyMesh as THREE.Mesh;
-          bodyGeometryRef.current = bm.geometry;
           if (!bm.geometry.attributes.normal) bm.geometry.computeVertexNormals();
           (["front", "back"] as Side[]).forEach((side) => {
             const patch = new THREE.Mesh(buildPrintPatch(bm.geometry, garment, side === "back"), planes[side].material);
@@ -803,7 +544,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         } else { setFailed(true); setLoaded(false); }
       },
     );
-    loadModel(primaryUrl, garment === "kaos_pendek" && variant === "vneck");
+    loadModel(primaryUrl, garment === "kaos_pendek" && variant !== "crew");
     let raf = 0;
     let visible = true;
     const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; }, { rootMargin: "200px" });
@@ -820,7 +561,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       window.removeEventListener("resize", onResize);
       renderer.dispose(); mount.removeChild(renderer.domElement);
       groupRef.current = null; matsRef.current = []; collarMatsRef.current = [];
-      modelRef.current = null; bodyGeometryRef.current = null; collarGroupRef.current = null;
+      modelRef.current = null; collarGroupRef.current = null;
       renderRef.current = null; planesRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -840,9 +581,8 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     applyCollarColor(collarMatsRef.current, zoneColors?.collar ?? colorHex);
   }, [zoneColors, pattern, patternColor, garment, colorHex, loaded, variant, variantMissing]);
 
-  // Kerah tambahan di atas model: Polo (geometri 3D di atas basis
-  // crew) dan band mandarin syar'i. Crew/V-neck/hoodie memakai
-  // kerah/hood bawaan asetnya.
+  // Kerah tambahan di atas model: hanya band mandarin syar'i.
+  // Crew/V-neck/Polo/hoodie memakai kerah/hood bawaan aset GLB-nya.
   useEffect(() => {
     const model = modelRef.current;
     if (!model || !loaded) return;
@@ -853,11 +593,6 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     }
     if (garment === "kaos_syari") {
       const built = makeMandarinCollar(zoneColors?.collar ?? colorHex);
-      collarGroupRef.current = built.collar;
-      collarMatsRef.current = built.materials;
-      model.add(built.collar);
-    } else if (garment === "kaos_pendek" && variant === "polo" && bodyGeometryRef.current) {
-      const built = makePoloCollar(bodyGeometryRef.current, zoneColors?.collar ?? colorHex);
       collarGroupRef.current = built.collar;
       collarMatsRef.current = built.materials;
       model.add(built.collar);
@@ -1002,7 +737,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       )}
       {variantMissing && loaded && (
         <span className="absolute right-3 top-3 rounded-full bg-amber-100 px-3 py-1.5 text-[11px] font-bold text-amber-800">
-          Model V-neck belum tersedia di server, menampilkan crew-neck.
+          Model {variant === "polo" ? "Polo" : "V-neck"} belum tersedia di server, menampilkan crew-neck.
         </span>
       )}
     </div>
