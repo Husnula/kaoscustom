@@ -719,7 +719,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
           {side === "front" ? "Sisi Depan" : "Sisi Belakang"}
         </span>
       )}
-      {onAngle && (
+      {onAngle && viewMode === "3d" && (
         <>
           <span className="pointer-events-none absolute bottom-3 left-3 rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white">Seret untuk memutar 360°</span>
           <div className="absolute bottom-3 right-3 flex overflow-hidden rounded-full bg-white/95 shadow ring-1 ring-slate-200">
@@ -787,95 +787,262 @@ function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, col
     const W = canvas.width, H = canvas.height;
     g.clearRect(0, 0, W, H);
     g.fillStyle = "#eef2f8"; g.fillRect(0, 0, W, H);
+
     const z = zoneColors ?? { body: colorHex, sleeves: colorHex, collar: colorHex, cuff: colorHex };
     const panels: Side[] = hasBack ? ["front", "back"] : ["front"];
-    const pw = hasBack ? W / 2 : W;
+    const pw = W / panels.length;
+    const long = garment !== "kaos_pendek";
+    const syari = garment === "kaos_syari";
+    const hoodie = garment === "hoodie";
+
     panels.forEach((side, pi) => {
-      const ox = pi * pw + pw / 2, oy = 30;
-      const sw = hasBack ? 210 : 260, sh = H - 90;
-      const long = garment !== "kaos_pendek";
-      const syari = garment === "kaos_syari";
-      // Siluet pakaian datar.
+      const cx = pi * pw + pw / 2;
+      const topY = 76;
+      const bw = hasBack ? 260 : 300;
+      const bh = hasBack ? (syari ? 460 : 390) : (syari ? 490 : 410);
+      const flare = syari ? 38 : 6;
+      const shoulderY = topY + 28;
+      const neckHalf = bw * 0.21;
+      const neckDrop = side === "front" ? (collar === "vneck" ? 18 : 34) : 14;
+      const armholeY = topY + (bw * 0.42);
+      const hemY = topY + bh;
+      const strokeCol = "rgba(15,23,42,.22)";
+
+      // Koordinat siluet badan (proporsi kaos realistis).
       const bodyPath = new Path2D();
-      const bw = sw * (syari ? 0.62 : 0.56), bh = sh * (syari ? 1 : 0.94);
-      bodyPath.moveTo(ox - bw / 2, oy + 40);
-      bodyPath.lineTo(ox - bw / 2 - 14, oy + bh);
-      bodyPath.lineTo(ox + bw / 2 + 14, oy + bh);
-      bodyPath.lineTo(ox + bw / 2, oy + 40);
-      bodyPath.quadraticCurveTo(ox, oy + 78, ox - bw / 2, oy + 40);
+      bodyPath.moveTo(cx - neckHalf, topY);
+      bodyPath.lineTo(cx - bw / 2, shoulderY);
+      bodyPath.quadraticCurveTo(cx - bw / 2 + 12, armholeY * 0.72 + shoulderY * 0.28, cx - bw / 2 + 8, armholeY);
+      bodyPath.lineTo(cx - bw / 2 - flare, hemY);
+      bodyPath.quadraticCurveTo(cx, hemY + 10, cx + bw / 2 + flare, hemY);
+      bodyPath.lineTo(cx + bw / 2 - 8, armholeY);
+      bodyPath.quadraticCurveTo(cx + bw / 2 - 12, armholeY * 0.72 + shoulderY * 0.28, cx + bw / 2, shoulderY);
+      bodyPath.lineTo(cx + neckHalf, topY);
+      bodyPath.quadraticCurveTo(cx, topY + neckDrop, cx - neckHalf, topY);
       bodyPath.closePath();
-      // Lengan.
-      g.fillStyle = z.sleeves;
+
+      // Bayangan lembut di belakang baju.
+      g.save();
+      g.shadowColor = "rgba(15,23,42,.12)";
+      g.shadowBlur = 24;
+      g.shadowOffsetY = 12;
+
+      // Lengan kiri & kanan dengan manset mengikuti kemiringan ujung lengan.
       [-1, 1].forEach((sgn) => {
-        g.beginPath();
-        const sx = ox + sgn * bw / 2;
-        g.moveTo(sx, oy + 44);
-        g.lineTo(sx + sgn * sw * 0.30, oy + (long ? sh * 0.78 : 120));
-        g.lineTo(sx + sgn * sw * 0.16, oy + (long ? sh * 0.82 : 150));
-        g.lineTo(sx - sgn * 6, oy + 150);
-        g.closePath(); g.fill();
-        // Manset ujung lengan.
-        g.fillStyle = z.cuff;
-        g.fillRect(Math.min(sx + sgn * sw * 0.16, sx + sgn * sw * 0.30),
-          oy + (long ? sh * 0.78 : 118), sw * 0.14, 16);
+        const sx = cx + sgn * (bw / 2);
+        const ax = cx + sgn * (bw / 2 - 8);
+        const outerX = sx + sgn * (long ? bw * 0.34 : bw * 0.30);
+        const outerY = shoulderY + (long ? bh * 0.80 : bw * 0.38);
+        const innerX = sx + sgn * (long ? bw * 0.16 : bw * 0.14);
+        const innerY = armholeY + (long ? bh * 0.56 : bw * 0.20);
+
+        const slv = new Path2D();
+        slv.moveTo(sx, shoulderY);
+        slv.lineTo(outerX, outerY);
+        slv.lineTo(innerX, innerY);
+        slv.lineTo(ax, armholeY);
+        slv.closePath();
+
         g.fillStyle = z.sleeves;
+        g.fill(slv);
+        g.strokeStyle = strokeCol;
+        g.lineWidth = 2;
+        g.stroke(slv);
+
+        // Manset sejajar ujung lengan (interpolasi sepanjang tepi lengan).
+        const t = long ? 0.08 : 0.16;
+        const cOuterX = outerX + (sx - outerX) * t;
+        const cOuterY = outerY + (shoulderY - outerY) * t;
+        const cInnerX = innerX + (ax - innerX) * t;
+        const cInnerY = innerY + (armholeY - innerY) * t;
+
+        const cuff = new Path2D();
+        cuff.moveTo(outerX, outerY);
+        cuff.lineTo(innerX, innerY);
+        cuff.lineTo(cInnerX, cInnerY);
+        cuff.lineTo(cOuterX, cOuterY);
+        cuff.closePath();
+        g.fillStyle = z.cuff;
+        g.fill(cuff);
+        g.strokeStyle = strokeCol;
+        g.lineWidth = 1.5;
+        g.stroke(cuff);
       });
+
       // Badan + pola ter-clip siluet.
+      g.fillStyle = z.body;
+      g.fill(bodyPath);
+      g.restore();
+
       g.save();
       g.clip(bodyPath);
-      g.fillStyle = z.body; g.fillRect(ox - sw / 2, oy, sw, sh);
       g.fillStyle = patternColor;
-      if (pattern === "garis_horizontal") for (let y = oy; y < oy + sh; y += 36) g.fillRect(ox - sw / 2, y, sw, 15);
-      else if (pattern === "garis_vertikal") for (let x = ox - sw / 2; x < ox + sw / 2; x += 36) g.fillRect(x, oy, 15, sh);
-      else if (pattern === "blok") g.fillRect(ox - sw / 2, oy + sh * 0.52, sw, sh * 0.48);
-      else if (pattern === "gradasi") {
-        const grad = g.createLinearGradient(0, oy + sh, 0, oy);
-        grad.addColorStop(0, z.body); grad.addColorStop(1, patternColor);
-        g.fillStyle = grad; g.fillRect(ox - sw / 2, oy, sw, sh);
+      const left = cx - bw / 2 - flare, right = cx + bw / 2 + flare;
+      if (pattern === "garis_horizontal") {
+        for (let y = topY; y < hemY + 12; y += 34) g.fillRect(left, y, right - left, 14);
+      } else if (pattern === "garis_vertikal") {
+        for (let x = left; x < right; x += 34) g.fillRect(x, topY, 14, bh + 16);
+      } else if (pattern === "blok") {
+        g.fillRect(left, topY + bh * 0.52, right - left, bh * 0.52);
+      } else if (pattern === "gradasi") {
+        const grad = g.createLinearGradient(0, hemY, 0, topY);
+        grad.addColorStop(0, z.body);
+        grad.addColorStop(1, patternColor);
+        g.fillStyle = grad;
+        g.fillRect(left, topY, right - left, bh + 16);
       } else if (pattern === "titik") {
-        for (let y = oy + 24; y < oy + sh; y += 42)
-          for (let x = ox - sw / 2 + 24; x < ox + sw / 2; x += 42) {
-            g.beginPath(); g.arc(x, y, 7, 0, Math.PI * 2); g.fill();
+        for (let y = topY + 24; y < hemY; y += 38)
+          for (let x = left + 22; x < right; x += 38) {
+            g.beginPath(); g.arc(x, y, 6, 0, Math.PI * 2); g.fill();
           }
       } else if (pattern === "bintang") {
-        g.font = "26px sans-serif"; g.textAlign = "center";
-        for (let y = oy + 36; y < oy + sh; y += 52)
-          for (let x = ox - sw / 2 + 30; x < ox + sw / 2; x += 52) g.fillText("★", x, y);
+        g.font = "24px sans-serif"; g.textAlign = "center";
+        for (let y = topY + 34; y < hemY; y += 48)
+          for (let x = left + 28; x < right; x += 48) g.fillText("★", x, y);
       }
-      // Hem bawah warna manset.
-      g.fillStyle = z.cuff; g.fillRect(ox - sw / 2, oy + bh - 18, sw, 18);
+
+      // Hem bawah mengikuti warna manset.
+      g.fillStyle = z.cuff;
+      g.fillRect(left, hemY - 18, right - left, 32);
+
+      // Garis jahitan halus di area hem.
+      g.strokeStyle = "rgba(15,23,42,.2)";
+      g.lineWidth = 1.5;
+      g.setLineDash([5, 4]);
+      g.beginPath();
+      g.moveTo(left, hemY - 18);
+      g.lineTo(right, hemY - 18);
+      g.stroke();
+      g.setLineDash([]);
       g.restore();
-      g.strokeStyle = "rgba(15,23,42,.25)"; g.lineWidth = 2; g.stroke(bodyPath);
-      // Kerah.
+
+      g.strokeStyle = strokeCol;
+      g.lineWidth = 2;
+      g.stroke(bodyPath);
+
+      // Detail hoodie (kantong kangguru + tali).
+      if (hoodie && side === "front") {
+        const pTop = hemY - 118, pBot = hemY - 34;
+        const pHalf = bw * 0.27;
+        g.fillStyle = "rgba(0,0,0,.07)";
+        g.strokeStyle = strokeCol;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(cx - pHalf * 0.72, pTop);
+        g.lineTo(cx + pHalf * 0.72, pTop);
+        g.lineTo(cx + pHalf, pTop + 42);
+        g.lineTo(cx + pHalf, pBot);
+        g.lineTo(cx - pHalf, pBot);
+        g.lineTo(cx - pHalf, pTop + 42);
+        g.closePath();
+        g.fill();
+        g.stroke();
+      }
+
+      // Kerah proporsional.
       g.fillStyle = z.collar;
-      if (garment === "hoodie") {
-        g.beginPath(); g.ellipse(ox, oy + 44, 52, 34, 0, Math.PI, 0); g.fill();
+      g.strokeStyle = strokeCol;
+      g.lineWidth = 1.8;
+      if (hoodie) {
+        g.beginPath();
+        g.moveTo(cx - neckHalf - 10, topY + 8);
+        g.quadraticCurveTo(cx - neckHalf - 22, topY - 46, cx, topY - 52);
+        g.quadraticCurveTo(cx + neckHalf + 22, topY - 46, cx + neckHalf + 10, topY + 8);
+        g.quadraticCurveTo(cx, topY + 26, cx - neckHalf - 10, topY + 8);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        if (side === "front") {
+          g.strokeStyle = "#f8fafc";
+          g.lineWidth = 4;
+          g.lineCap = "round";
+          [-1, 1].forEach((sgn) => {
+            g.beginPath();
+            g.moveTo(cx + sgn * 16, topY + 18);
+            g.lineTo(cx + sgn * 18, topY + 72);
+            g.stroke();
+          });
+          g.lineCap = "butt";
+        }
       } else if (collar === "vneck" && side === "front") {
-        g.strokeStyle = z.collar; g.lineWidth = 13;
-        g.beginPath(); g.moveTo(ox - 42, oy + 40); g.lineTo(ox, oy + 118); g.lineTo(ox + 42, oy + 40); g.stroke();
+        g.beginPath();
+        g.moveTo(cx - neckHalf, topY);
+        g.lineTo(cx, topY + 62);
+        g.lineTo(cx + neckHalf, topY);
+        g.lineTo(cx + neckHalf - 13, topY + 4);
+        g.lineTo(cx, topY + 46);
+        g.lineTo(cx - neckHalf + 13, topY + 4);
+        g.closePath();
+        g.fill();
+        g.stroke();
       } else if (collar === "polo" && side === "front") {
-        // Flap terlipat + placket + kancing, meniru geometri 3D-nya.
-        g.fillRect(ox - 46, oy + 28, 92, 18);
+        // Leher dalam.
+        g.beginPath();
+        g.moveTo(cx - neckHalf, topY);
+        g.quadraticCurveTo(cx, topY + 20, cx + neckHalf, topY);
+        g.quadraticCurveTo(cx, topY + 8, cx - neckHalf, topY);
+        g.closePath();
+        g.fillStyle = "rgba(15,23,42,.2)";
+        g.fill();
+
+        // Placket vertikal rapi + 2 kancing.
+        const plW = 24, plH = 82;
+        g.fillStyle = z.collar;
+        g.fillRect(cx - plW / 2, topY + 18, plW, plH);
+        g.strokeStyle = strokeCol;
+        g.lineWidth = 1.5;
+        g.strokeRect(cx - plW / 2, topY + 18, plW, plH);
+        g.fillStyle = "rgba(15,23,42,.6)";
+        [44, 72].forEach((dy) => {
+          g.beginPath();
+          g.arc(cx, topY + dy, 3.8, 0, Math.PI * 2);
+          g.fill();
+        });
+
+        // Daun kerah kiri & kanan melengkung natural.
+        g.fillStyle = z.collar;
+        g.strokeStyle = strokeCol;
+        g.lineWidth = 1.6;
         [-1, 1].forEach((sgn) => {
           g.beginPath();
-          g.moveTo(ox + sgn * 14, oy + 42);
-          g.lineTo(ox + sgn * 58, oy + 52);
-          g.lineTo(ox + sgn * 48, oy + 92);
-          g.lineTo(ox + sgn * 11, oy + 112);
-          g.closePath(); g.fill();
+          g.moveTo(cx + sgn * 4, topY + 14);
+          g.lineTo(cx + sgn * (neckHalf + 10), topY + 2);
+          g.lineTo(cx + sgn * (neckHalf - 4), topY + 38);
+          g.lineTo(cx + sgn * 10, topY + 46);
+          g.closePath();
+          g.fill();
+          g.stroke();
         });
-        g.fillRect(ox - 10, oy + 48, 20, 82);
-        g.fillStyle = "rgba(15,23,42,.55)";
-        [66, 92].forEach((dy) => { g.beginPath(); g.arc(ox, oy + dy, 4, 0, Math.PI * 2); g.fill(); });
       } else {
-        g.beginPath(); g.ellipse(ox, oy + 42, 44, garment === "kaos_syari" ? 20 : 15, 0, 0, Math.PI); g.fill();
+        // Rib kerah bulat (crew neck) / belakang.
+        g.beginPath();
+        g.moveTo(cx - neckHalf, topY);
+        g.quadraticCurveTo(cx, topY + neckDrop, cx + neckHalf, topY);
+        g.lineTo(cx + neckHalf - 10, topY + 4);
+        g.quadraticCurveTo(cx, topY + neckDrop + 12, cx - neckHalf + 10, topY + 4);
+        g.closePath();
+        g.fill();
+        g.stroke();
       }
+
+      // Garis jahitan bahu & area cetak tipis.
+      g.save();
+      g.strokeStyle = "rgba(15,23,42,.18)";
+      g.lineWidth = 1.2;
+      g.setLineDash([4, 4]);
+      const printW = bw * 0.62, printH = bh * 0.48;
+      const printY = topY + (collar === "polo" && side === "front" ? 118 : 96);
+      g.strokeRect(cx - printW / 2, printY, printW, printH);
+      g.restore();
+
       // Elemen desain pada posisi preset (ruang pakaian 0-100).
       for (const l of layers) {
         if (!l.visible || l.side !== side) continue;
-        const cx = ox + ((l.x - 50) / 100) * bw * 1.55;
-        const cy = oy + 60 + (l.y / 100) * (bh - 110);
-        g.save(); g.translate(cx, cy); g.rotate((l.rotation * Math.PI) / 180);
+        const lx = cx + ((l.x - 50) / 100) * bw * 0.92;
+        const ly = topY + 72 + (l.y / 100) * (bh - 130);
+        g.save();
+        g.translate(lx, ly);
+        g.rotate((l.rotation * Math.PI) / 180);
         const chest = l.preset === "dada_kiri" || l.preset === "dada_kanan";
         if (l.image) {
           let img = imgCache.current.get(l.image);
@@ -886,27 +1053,49 @@ function TextureView({ garment, colorHex, zoneColors, pattern, patternColor, col
             imgCache.current.set(l.image, img);
           }
           if (img.complete && img.naturalWidth) {
-            const box = (chest ? 62 : 150) * l.scale;
+            const box = (chest ? 64 : 150) * l.scale;
             const r = Math.min(box / img.naturalWidth, box / img.naturalHeight);
             g.drawImage(img, -img.naturalWidth * r / 2, -img.naturalHeight * r / 2, img.naturalWidth * r, img.naturalHeight * r);
           }
+        } else if (l.icon) {
+          g.font = `${Math.round((l.text ? 40 : 54) * l.scale)}px sans-serif`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText(l.icon, 0, l.text ? -18 : 0);
         }
         if (l.text?.trim()) {
           g.fillStyle = l.color;
-          g.font = `800 ${chest ? 17 : 26}px system-ui,sans-serif`;
-          g.textAlign = "center"; g.textBaseline = "middle";
-          g.fillText(l.text.trim().toUpperCase(), 0, l.image ? 86 : 0);
+          g.font = `800 ${Math.round((chest ? 16 : 24) * l.scale)}px system-ui,sans-serif`;
+          g.textAlign = "center";
+          g.textBaseline = "middle";
+          g.fillText(l.text.trim().toUpperCase(), 0, l.image ? 76 * l.scale : l.icon ? 28 : 0);
         }
         g.restore();
       }
+
+      // Label panel bawah (pill rapi).
+      const label = side === "front" ? "DEPAN" : "BELAKANG";
+      g.font = "800 15px system-ui,sans-serif";
+      const tw = g.measureText(label).width + 28;
+      const lyPill = H - 52;
+      g.fillStyle = "#ffffff";
+      g.beginPath();
+      g.roundRect(cx - tw / 2, lyPill, tw, 32, 16);
+      g.fill();
+      g.strokeStyle = "#cbd5e1";
+      g.lineWidth = 1.5;
+      g.stroke();
       g.fillStyle = "#334155";
-      g.font = "800 17px system-ui,sans-serif"; g.textAlign = "center";
-      g.fillText(side === "front" ? "DEPAN" : "BELAKANG", ox, H - 18);
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(label, cx, lyPill + 16);
     });
   }, [garment, colorHex, zoneColors, pattern, patternColor, collar, layers, hasBack]);
 
   return (
-    <canvas ref={canvasRef} width={720} height={560}
-      className="absolute inset-0 h-full w-full" aria-label="Mode Texture pola 2D" />
+    <div className="absolute inset-0 grid place-items-center bg-[#eef2f8]">
+      <canvas ref={canvasRef} width={960} height={640}
+        className="h-full w-full object-contain" aria-label="Mode Texture pola 2D" />
+    </div>
   );
 }
