@@ -26,18 +26,20 @@ const PATTERN_INDEX: Record<PatternType, number> = {
   polos: 0, garis_horizontal: 1, garis_vertikal: 2, blok: 3, gradasi: 4, titik: 5, bintang: 6,
 };
 
-/* Zona warna prosedural: model CC0 satu material tanpa UV atlas/zona,
- * jadi badan/lengan/kerah/manset diklasifikasikan di fragment shader
- * dari posisi lokal model ternormalisasi (x ±0,87, y ±0,95; syar'i hasil
- * reshape y ±1,14). Batas zona dihaluskan smoothstep mengikuti bentuk
- * pakaian. Pola dasar juga prosedural di badan, di bawah patch desain
- * sehingga tidak menimpa artwork/logo di dada. */
+/* Zona warna dibaca dari atribut `_zone` yang di-bake ke GLB oleh
+ * scripts/bake-zones.mjs (0 badan, 1 lengan, 2 kerah, 3 manset/hem).
+ * Segitiga di batas zona sudah dipotong di sana, jadi tiap segitiga satu
+ * zona dan tidak ada gradasi/rembes antar bagian. Untuk GLB lama tanpa
+ * `_zone`, dipakai klasifikasi prosedural posisi sebagai fallback.
+ * Pola dasar hanya di badan, di bawah patch desain sehingga tidak menimpa
+ * artwork/logo di dada. */
 const ZONE_GLSL = /* glsl */ `
 uniform vec3 uBody; uniform vec3 uSleeve; uniform vec3 uCollar;
 uniform vec3 uCuff; uniform vec3 uPatternColor;
 uniform int uPattern; uniform int uGarment;
-uniform int uVariant;
+uniform int uVariant; uniform float uHasZone;
 varying vec3 vLocalPos;
+varying float vZone;
 float zss(float a, float b, float x) { return smoothstep(a, b, x); }
 vec3 applyPattern(vec3 col, vec3 p, float mask) {
   if (uPattern == 0 || mask <= 0.001) return col;
@@ -56,7 +58,7 @@ vec3 applyPattern(vec3 col, vec3 p, float mask) {
   float strength = uPattern == 4 ? 0.85 : 0.92;
   return mix(col, uPatternColor, clamp(m, 0.0, 1.0) * mask * strength);
 }
-vec3 zoneColor(vec3 p) {
+vec3 zoneColorHeuristic(vec3 p) {
   float ax = abs(p.x);
   float syari = uGarment == 4 ? 1.0 : 0.0;
   float sleeve = zss(0.44, 0.55, ax);
@@ -102,6 +104,16 @@ vec3 zoneColor(vec3 p) {
   col = mix(col, uCuff, clamp(cuff, 0.0, 1.0));
   col = mix(col, uCollar, clamp(collar, 0.0, 1.0));
   return col;
+}
+vec3 zoneColor(vec3 p, float zone) {
+  if (uHasZone > 0.5) {
+    float z = floor(zone + 0.5);
+    if (z < 0.5) return applyPattern(uBody, p, 1.0);
+    if (z < 1.5) return uSleeve;
+    if (z < 2.5) return uCollar;
+    return uCuff;
+  }
+  return zoneColorHeuristic(p);
 }
 `;
 
@@ -497,19 +509,22 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
                 std.roughness = 0.94;
                 std.normalScale?.set(0.65, 0.65);
                 std.side = THREE.DoubleSide;
-                /* Warna zona/pola prosedural via shader; diffuse dasar
-                 * putih karena warna final dihitung zoneColor(). */
+                /* Warna zona/pola via shader; diffuse dasar putih karena
+                 * warna final dihitung zoneColor(). `_zone` hasil bake
+                 * (glTF `_ZONE` di-lowercase GLTFLoader). */
                 std.color.set("#ffffff");
+                const hasZone = mesh.geometry.attributes._zone !== undefined;
                 std.onBeforeCompile = (shader) => {
                   Object.assign(shader.uniforms, uniformsRef.current);
+                  shader.uniforms.uHasZone = { value: hasZone ? 1 : 0 };
                   shader.vertexShader = shader.vertexShader
-                    .replace("#include <common>", "#include <common>\nvarying vec3 vLocalPos;")
-                    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLocalPos = position;");
+                    .replace("#include <common>", "#include <common>\nvarying vec3 vLocalPos;\nvarying float vZone;\nattribute float _zone;")
+                    .replace("#include <begin_vertex>", "#include <begin_vertex>\nvLocalPos = position;\nvZone = _zone;");
                   shader.fragmentShader = shader.fragmentShader
                     .replace("#include <common>", "#include <common>\n" + ZONE_GLSL)
-                    .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = zoneColor(vLocalPos);");
+                    .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = zoneColor(vLocalPos, vZone);");
                 };
-                std.customProgramCacheKey = () => "zone-pattern-v1";
+                std.customProgramCacheKey = () => (hasZone ? "zone-pattern-v2-baked" : "zone-pattern-v2-heur");
                 std.needsUpdate = true;
                 matsRef.current.push(std);
               }

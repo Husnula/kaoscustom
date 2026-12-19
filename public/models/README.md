@@ -59,9 +59,9 @@ siap, cukup timpa file ini — nama file dan path di database
 - Tiga varian kaos lengan pendek (crew-neck, V-neck, Polo) masing-masing
   memakai GLB Mint CC0 sendiri dengan ruang model yang sama (y ±0,95);
   kerah lipat, placket, dan kancing polo menyatu di mesh `kaos-pendek-polo.glb`.
-- Pewarnaan per zona (badan/lengan/kerah/manset) prosedural dari posisi
-  lokal model di shader; ambang kerah/manset Polo disesuaikan di
-  `ZONE_GLSL` (`uVariant == 2`).
+- **Pewarnaan per zona**: setiap GLB sekarang memiliki atribut vertex kustom `_zone` (FLOAT SCALAR, nilai 0..3) yang di-bake oleh `scripts/bake-zones.mjs`. Nilai: 0 = badan, 1 = lengan, 2 = kerah/hood, 3 = manset/hem/kantong. Segitiga yang dipotong di batas zona jadi satu zona tanpa gradasi, bukan warna prosedural dari posisi posisi. Frontend membaca `_zone` dan menampilkan warna zona langsung (tanpa smoothstep gradient).
+  - Untuk GLB tanpa `_zone` (fallback), klasifikasi prosedural dari posisi masih digunakan di fragment shader (`ZONE_GLSL`) dengan heuristik `zoneColor()`.
+- Polo: kerah = folded collar/band saja; placket dan kancing tetap warna badan per desain Mint.
 - Desain ditempel via CanvasTexture/decal projection di sisi depan/belakang;
   area cetak depan hoodie berhenti di atas kantong kangaroo.
 - Muat model secara lazy per jenis pakaian/varian terpilih; total ketujuhnya ±9,8 MB.

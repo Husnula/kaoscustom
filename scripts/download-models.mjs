@@ -154,6 +154,15 @@ async function main() {
     `\nSelesai: ${ok.length}/${results.length} model tersedia` +
       (failed.length ? `, gagal: ${failed.map((r) => r.file).join(", ")}` : ""),
   );
+  if (!failed.length) {
+    // Re-bake zona ke GLB setelah unduh baru, agar atribut _ZONE ada untuk preview
+    try {
+      const { execSync } = require("child_process");
+      execSync("node scripts/bake-zones.mjs --force", { stdio: "inherit" });
+    } catch (e) {
+      console.warn("Peringatan: gagal bake zona setelah download:", e.message);
+    }
+  }
   if (failed.length) process.exitCode = 1;
 }
 
