@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
 import Icon, { type IconName } from "@/components/Icon";
 
@@ -33,43 +33,30 @@ const FLAT_MENU: MenuItem[] = GROUPS.flatMap((g) => g.items);
  *  menjadi drawer hamburger di HP. Bukan navbar atas. */
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { state, demoMode, dataReady, syncError, session, isAdmin, userEmail, signOut } = useStore();
   const [open, setOpen] = useState(false);
+
+  // Belum login saat Supabase aktif: langsung arahkan ke /login.
+  useEffect(() => {
+    if (!demoMode && dataReady && !session) router.replace("/login");
+  }, [demoMode, dataReady, session, router]);
 
   // Data toko dan pesanan dilindungi Row Level Security, jadi panel ini hanya
   // bisa dibuka oleh akun admin. Mode demo (tanpa Supabase) tetap terbuka.
   if (!demoMode) {
-    if (!dataReady) {
-      return <Center><p className="text-slate-600">Memuat panel admin.</p></Center>;
-    }
-    if (!session) {
-      return (
-        <Center>
-          <h1 className="text-2xl font-black tracking-tight">Panel admin perlu akun admin</h1>
-          <p className="mt-2 text-slate-600">
-            Masuk dulu supaya pesanan pembeli dan data toko bisa dibaca dari Supabase. Akun yang belum punya role admin
-            hanya melihat pesanan miliknya sendiri.
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Link href="/login" className="btn-primary">Masuk</Link>
-            <Link href="/" className="btn-ghost">Lihat toko</Link>
-          </div>
-        </Center>
-      );
+    if (!dataReady || !session) {
+      return <Center><p className="text-sm font-semibold text-slate-500">{!dataReady ? "Memuat panel admin…" : "Mengalihkan ke halaman masuk…"}</p></Center>;
     }
     if (!isAdmin) {
       return (
         <Center>
-          <h1 className="text-2xl font-black tracking-tight">Akun ini belum admin</h1>
-          <p className="mt-2 text-slate-600">
-            Masuk sebagai {userEmail}. Untuk membuka panel, jadikan akun ini admin lewat SQL berikut di Supabase:
+          <h1 className="text-2xl font-black tracking-tight">Akses terbatas</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            Akun <b>{userEmail}</b> tidak memiliki akses admin untuk panel ini.
           </p>
-          <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-3 text-left text-xs text-slate-100">
-{`update public.profiles set role = 'admin'
-where id = (select id from auth.users where email = '${userEmail}');`}
-          </pre>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <button className="btn-ghost" onClick={() => { void signOut(); }}>Keluar</button>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button className="btn-primary" onClick={() => { void signOut(); }}>Keluar</button>
             <Link href="/" className="btn-ghost">Lihat toko</Link>
           </div>
         </Center>
