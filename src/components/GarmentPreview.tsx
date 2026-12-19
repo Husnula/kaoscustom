@@ -5,6 +5,14 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { CollarType, DesignLayer, GarmentType, PatternType, Side, ZoneColors } from "@/lib/types";
 import { MODEL_FILE, SHORT_SLEEVE_MODEL_FILE } from "@/lib/types";
 
+export interface FullPrintConfig {
+  front: string | null;
+  back: string | null;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 interface Props {
   garment: GarmentType; colorHex: string; layers: DesignLayer[];
   angle: number; zoom?: number; onAngle?: (a: number) => void;
@@ -15,6 +23,8 @@ interface Props {
   collar?: CollarType;
   /** "texture" menampilkan pola 2D datar depan/belakang. */
   viewMode?: "3d" | "texture";
+  /** Proyeksi planar full-print depan/belakang di atas model 3D. */
+  fullPrint?: FullPrintConfig;
   /** Studio mengisi ref ini untuk tombol Unduh Preview (PNG). */
   snapshotRef?: { current: (() => void) | null };
 }
@@ -38,6 +48,10 @@ uniform vec3 uBody; uniform vec3 uSleeve; uniform vec3 uCollar;
 uniform vec3 uCuff; uniform vec3 uPatternColor;
 uniform int uPattern; uniform int uGarment;
 uniform int uVariant; uniform float uHasZone;
+uniform sampler2D uFullFront; uniform sampler2D uFullBack;
+uniform float uHasFullFront; uniform float uHasFullBack;
+uniform float uFullScale; uniform vec2 uFullOffset;
+uniform vec3 uBoundsCenter; uniform vec3 uBoundsSize;
 varying vec3 vLocalPos;
 varying float vZone;
 float zss(float a, float b, float x) { return smoothstep(a, b, x); }
@@ -105,15 +119,33 @@ vec3 zoneColorHeuristic(vec3 p) {
   col = mix(col, uCollar, clamp(collar, 0.0, 1.0));
   return col;
 }
+vec3 applyFullPrint(vec3 col, vec3 p) {
+  if (uHasFullFront < 0.5 && uHasFullBack < 0.5) return col;
+  vec2 norm = vec2(
+    (p.x - uBoundsCenter.x) / max(uBoundsSize.x, 0.001),
+    (p.y - uBoundsCenter.y) / max(uBoundsSize.y, 0.001)
+  );
+  vec2 uv = (norm - uFullOffset) / max(uFullScale, 0.1) + 0.5;
+  bool isFront = p.z >= uBoundsCenter.z;
+  float hasSide = isFront ? uHasFullFront : uHasFullBack;
+  if (hasSide < 0.5) return col;
+  vec2 suv = isFront ? uv : vec2(1.0 - uv.x, uv.y);
+  if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) return col;
+  vec4 tex = isFront ? texture2D(uFullFront, suv) : texture2D(uFullBack, suv);
+  return mix(col, tex.rgb, tex.a);
+}
 vec3 zoneColor(vec3 p, float zone) {
+  vec3 col;
   if (uHasZone > 0.5) {
     float z = floor(zone + 0.5);
-    if (z < 0.5) return applyPattern(uBody, p, 1.0);
-    if (z < 1.5) return uSleeve;
-    if (z < 2.5) return uCollar;
-    return uCuff;
+    if (z < 0.5) col = applyPattern(uBody, p, 1.0);
+    else if (z < 1.5) col = uSleeve;
+    else if (z < 2.5) col = uCollar;
+    else col = uCuff;
+  } else {
+    col = zoneColorHeuristic(p);
   }
-  return zoneColorHeuristic(p);
+  return applyFullPrint(col, p);
 }
 `;
 
@@ -298,7 +330,13 @@ export function applyCollarColor(materials: THREE.MeshStandardMaterial[], colorH
  *  permukaan dada/punggung (seperti prototype), sehingga desain mengikuti
  *  putaran kaos. Zoom: roda mouse, pinch dua jari, tombol +/-.
  *  Bila model gagal dimuat, fallback ilustrasi SVG + overlay sederhana. */
-export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]", zoneColors, pattern = "polos", patternColor = "#ffffff", collar, viewMode = "3d", snapshotRef }: Props) {
+function makeEmptyTex() {
+  const t = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]", zoneColors, pattern = "polos", patternColor = "#ffffff", collar, viewMode = "3d", fullPrint, snapshotRef }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<THREE.Group | null>(null);
@@ -307,6 +345,9 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
   const modelRef = useRef<THREE.Object3D | null>(null);
   const collarGroupRef = useRef<THREE.Group | null>(null);
   const renderRef = useRef<{ renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera } | null>(null);
+  const emptyTexRef = useRef<THREE.Texture | null>(null);
+  if (!emptyTexRef.current) emptyTexRef.current = makeEmptyTex();
+  const fullTexRef = useRef<{ front: THREE.Texture | null; back: THREE.Texture | null }>({ front: null, back: null });
   const uniformsRef = useRef({
     uBody: { value: new THREE.Color(colorHex) },
     uSleeve: { value: new THREE.Color(colorHex) },
@@ -316,6 +357,14 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     uPattern: { value: PATTERN_INDEX[pattern] },
     uGarment: { value: GARMENT_INDEX[garment] },
     uVariant: { value: 0 },
+    uFullFront: { value: emptyTexRef.current },
+    uFullBack: { value: emptyTexRef.current },
+    uHasFullFront: { value: 0 },
+    uHasFullBack: { value: 0 },
+    uFullScale: { value: 1 },
+    uFullOffset: { value: new THREE.Vector2(0, 0) },
+    uBoundsCenter: { value: new THREE.Vector3(0, 0, 0) },
+    uBoundsSize: { value: new THREE.Vector3(1, 1, 1) },
   });
   const planesRef = useRef<Record<Side, DesignPlane> | null>(null);
   const imageCache = useRef(new Map<string, HTMLImageElement>());
@@ -524,7 +573,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
                     .replace("#include <common>", "#include <common>\n" + ZONE_GLSL)
                     .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = zoneColor(vLocalPos, vZone);");
                 };
-                std.customProgramCacheKey = () => (hasZone ? "zone-pattern-v2-baked" : "zone-pattern-v2-heur");
+                std.customProgramCacheKey = () => (hasZone ? "zone-fullprint-v3-baked" : "zone-fullprint-v3-heur");
                 std.needsUpdate = true;
                 matsRef.current.push(std);
               }
@@ -535,6 +584,12 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         if (bodyMesh) {
           const bm = bodyMesh as THREE.Mesh;
           if (!bm.geometry.attributes.normal) bm.geometry.computeVertexNormals();
+          bm.geometry.computeBoundingBox();
+          const bb = bm.geometry.boundingBox;
+          if (bb) {
+            bb.getCenter(uniformsRef.current.uBoundsCenter.value);
+            bb.getSize(uniformsRef.current.uBoundsSize.value);
+          }
           (["front", "back"] as Side[]).forEach((side) => {
             const patch = new THREE.Mesh(buildPrintPatch(bm.geometry, garment, side === "back"), planes[side].material);
             patch.renderOrder = 2;
@@ -595,6 +650,48 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
     u.uVariant.value = variantMissing ? 0 : variant === "polo" ? 2 : variant === "vneck" ? 1 : 0;
     applyCollarColor(collarMatsRef.current, zoneColors?.collar ?? colorHex);
   }, [zoneColors, pattern, patternColor, garment, colorHex, loaded, variant, variantMissing]);
+
+  // Tekstur full-print (planar projection depan & belakang).
+  useEffect(() => {
+    const u = uniformsRef.current;
+    u.uFullScale.value = fullPrint?.scale ?? 1;
+    u.uFullOffset.value.set(fullPrint?.offsetX ?? 0, fullPrint?.offsetY ?? 0);
+  }, [fullPrint?.scale, fullPrint?.offsetX, fullPrint?.offsetY]);
+
+  useEffect(() => {
+    const u = uniformsRef.current;
+    const loader = new THREE.TextureLoader();
+    let cancelled = false;
+    (["front", "back"] as const).forEach((side) => {
+      const src = fullPrint?.[side] ?? null;
+      const old = fullTexRef.current[side];
+      if (!src) {
+        if (old) { old.dispose(); fullTexRef.current[side] = null; }
+        if (side === "front") { u.uFullFront.value = emptyTexRef.current!; u.uHasFullFront.value = 0; }
+        else { u.uFullBack.value = emptyTexRef.current!; u.uHasFullBack.value = 0; }
+        return;
+      }
+      loader.load(src, (tex) => {
+        if (cancelled) { tex.dispose(); return; }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.ClampToEdgeWrapping;
+        tex.wrapT = THREE.ClampToEdgeWrapping;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        if (old && old !== tex) old.dispose();
+        fullTexRef.current[side] = tex;
+        if (side === "front") { u.uFullFront.value = tex; u.uHasFullFront.value = 1; }
+        else { u.uFullBack.value = tex; u.uHasFullBack.value = 1; }
+      });
+    });
+    return () => { cancelled = true; };
+  }, [fullPrint?.front, fullPrint?.back]);
+
+  useEffect(() => () => {
+    fullTexRef.current.front?.dispose();
+    fullTexRef.current.back?.dispose();
+    emptyTexRef.current?.dispose();
+  }, []);
 
   // Kerah tambahan di atas model: hanya band mandarin syar'i.
   // Crew/V-neck/Polo/hoodie memakai kerah/hood bawaan aset GLB-nya.

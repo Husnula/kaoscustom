@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import GarmentPreview from "./GarmentPreview";
+import GarmentPreview, { type FullPrintConfig } from "./GarmentPreview";
 import { useStore } from "@/lib/store";
 import { errorText } from "@/lib/db";
 import { calcItemPrice, rupiah } from "@/lib/pricing";
@@ -33,7 +33,54 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const [collar, setCollar] = useState<CollarType>("crew");
   const [viewMode, setViewMode] = useState<"3d" | "texture">("3d");
   const [showGuides, setShowGuides] = useState(true);
+  const [fullPrint, setFullPrint] = useState<FullPrintConfig>({
+    front: null, back: null, scale: 1, offsetX: 0, offsetY: 0,
+  });
+  const [fpGuideOpen, setFpGuideOpen] = useState(false);
+  const [fpPendingSide, setFpPendingSide] = useState<"front" | "back" | null>(null);
+  const [fpDontShow, setFpDontShow] = useState(false);
+  const fpFrontRef = useRef<HTMLInputElement>(null);
+  const fpBackRef = useRef<HTMLInputElement>(null);
   const snapshotRef = useRef<(() => void) | null>(null);
+
+  const openFullPrintPicker = (side: "front" | "back") => {
+    const ref = side === "front" ? fpFrontRef : fpBackRef;
+    const hidden = typeof window !== "undefined" && localStorage.getItem("kc_hide_fp_guide") === "1";
+    if (hidden) {
+      ref.current?.click();
+      return;
+    }
+    setFpPendingSide(side);
+    setFpGuideOpen(true);
+  };
+
+  const handleFullPrintFile = (side: "front" | "back", file?: File) => {
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      toast("Format tidak didukung. Gunakan PNG, JPG, atau WebP.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast("Ukuran file maksimal 5 MB per sisi.");
+      return;
+    }
+    const r = new FileReader();
+    r.onload = () => {
+      const src = String(r.result);
+      const img = new Image();
+      img.onload = () => {
+        if (Math.min(img.naturalWidth, img.naturalHeight) < 800) {
+          toast("Resolusi agak kecil — rekomendasi minimal 1000×1000 px agar tajam.");
+        }
+      };
+      img.src = src;
+      setFullPrint((fp) => ({ ...fp, [side]: src }));
+      setAngle(side === "back" ? 180 : 0);
+      setViewMode("3d");
+      toast(`Desain full-print ${side === "front" ? "depan" : "belakang"} diterapkan`);
+    };
+    r.readAsDataURL(file);
+  };
   // Default bersih: SATU elemen artwork template tengah (ilustrasi +
   // lettering jadi satu gambar), tanpa elemen bawaan lain yang bertumpuk.
   const [layers, setLayers] = useState<DesignLayer[]>([
@@ -136,7 +183,7 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div>
-          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea={showGuides} heightClass={present ? "h-[520px]" : "h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={effectiveCollar} viewMode={viewMode} snapshotRef={snapshotRef} />
+          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea={showGuides} heightClass={present ? "h-[520px]" : "h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={effectiveCollar} viewMode={viewMode} fullPrint={fullPrint} snapshotRef={snapshotRef} />
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {ANGLES.map(([label, a, z]) => (
               <button key={label} className={`chip ${angle === a && zoom === z ? "chip-active" : ""}`} onClick={() => { setAngle(a); setZoom(z); }}>{label}</button>
@@ -300,6 +347,84 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
                 </div>
               )}
               <p className="mt-3 text-xs text-slate-500">Pilihan zona, pola, dan kerah ikut tercatat di ringkasan pesanan untuk produksi.</p>
+
+              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <b className="block text-sm text-slate-900">Desain Full-Print (Depan &amp; Belakang)</b>
+                    <span className="text-xs text-slate-500">Proyeksikan gambar desain sendiri langsung ke model 3D.</span>
+                  </div>
+                  <button type="button" className="shrink-0 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:text-slate-900"
+                    onClick={() => { setFpPendingSide(null); setFpGuideOpen(true); }}>
+                    Panduan
+                  </button>
+                </div>
+
+                <input ref={fpFrontRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+                  onChange={(e) => { handleFullPrintFile("front", e.target.files?.[0]); e.target.value = ""; }} />
+                <input ref={fpBackRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden"
+                  onChange={(e) => { handleFullPrintFile("back", e.target.files?.[0]); e.target.value = ""; }} />
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {(["front", "back"] as const).map((side) => {
+                    const src = fullPrint[side];
+                    const label = side === "front" ? "Depan" : "Belakang";
+                    return (
+                      <div key={side} className="rounded-xl border border-slate-200 bg-white p-2 text-center">
+                        {src ? (
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={src} alt={`Full-print ${label}`} className="mx-auto h-16 w-full rounded-lg object-contain bg-slate-50" />
+                            <div className="mt-1.5 flex gap-1">
+                              <button type="button" className="btn-ghost flex-1 py-1 text-[11px]" onClick={() => openFullPrintPicker(side)}>Ganti</button>
+                              <button type="button" className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-bold text-rose-600"
+                                onClick={() => setFullPrint((fp) => ({ ...fp, [side]: null }))}>Hapus</button>
+                            </div>
+                          </>
+                        ) : (
+                          <button type="button" className="flex h-24 w-full flex-col items-center justify-center rounded-lg border border-dashed border-slate-300 text-xs font-bold text-slate-600 hover:border-brand hover:text-brand"
+                            onClick={() => openFullPrintPicker(side)}>
+                            <span>+ Upload {label}</span>
+                            <span className="mt-0.5 text-[10px] font-medium text-slate-400">PNG / JPG / WebP</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {(fullPrint.front || fullPrint.back) && (
+                  <div className="mt-3 space-y-2 border-t border-slate-200 pt-3">
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                        <span>Skala</span><span>{Math.round(fullPrint.scale * 100)}%</span>
+                      </div>
+                      <input type="range" min={0.5} max={1.6} step={0.02} value={fullPrint.scale}
+                        className="w-full" onChange={(e) => setFullPrint((fp) => ({ ...fp, scale: Number(e.target.value) }))} />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                          <span>Geser X</span><span>{Math.round(fullPrint.offsetX * 100)}</span>
+                        </div>
+                        <input type="range" min={-0.3} max={0.3} step={0.01} value={fullPrint.offsetX}
+                          className="w-full" onChange={(e) => setFullPrint((fp) => ({ ...fp, offsetX: Number(e.target.value) }))} />
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                          <span>Geser Y</span><span>{Math.round(fullPrint.offsetY * 100)}</span>
+                        </div>
+                        <input type="range" min={-0.3} max={0.3} step={0.01} value={fullPrint.offsetY}
+                          className="w-full" onChange={(e) => setFullPrint((fp) => ({ ...fp, offsetY: Number(e.target.value) }))} />
+                      </div>
+                    </div>
+                    <button type="button" className="btn-ghost w-full py-1.5 text-xs"
+                      onClick={() => setFullPrint({ front: null, back: null, scale: 1, offsetX: 0, offsetY: 0 })}>
+                      Reset Full-Print
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -455,6 +580,44 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
           )}
         </div>
       </div>
+
+      {fpGuideOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4" role="dialog" aria-modal="true" aria-labelledby="fp-guide-title">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+            <h3 id="fp-guide-title" className="text-lg font-black tracking-tight text-slate-900">Panduan Desain Full-Print</h3>
+            <p className="mt-1 text-xs text-slate-500">Agar motif menempel pas di model 3D, gunakan gambar dengan spesifikasi berikut:</p>
+            <ul className="mt-3 space-y-1.5 rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+              <li>• <b>Format:</b> PNG (disarankan background transparan), JPG, atau WebP.</li>
+              <li>• <b>Resolusi:</b> minimal 1000 × 1000 px (rekomendasi 1500 × 1800 px), maks. 5 MB/sisi.</li>
+              <li>• <b>Komposisi:</b> tampak lurus 2D (bukan foto miring/dipakai orang), baju di tengah dari bahu hingga hem.</li>
+              <li>• <b>Pisah sisi:</b> unggah gambar <b>Depan</b> dan <b>Belakang</b> terpisah (rasio 1:1 atau 4:5).</li>
+              <li>• <b>Tips:</b> hindari bayangan mockup tebal; gunakan slider Skala/Geser setelah upload bila perlu penyesuaian.</li>
+            </ul>
+            {fpPendingSide && (
+              <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+                <input type="checkbox" checked={fpDontShow} onChange={(e) => setFpDontShow(e.target.checked)} />
+                Jangan tampilkan info ini lagi
+              </label>
+            )}
+            <div className="mt-4 flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => { setFpGuideOpen(false); setFpPendingSide(null); }}>
+                Tutup
+              </button>
+              {fpPendingSide && (
+                <button type="button" className="btn-primary" onClick={() => {
+                  if (fpDontShow && typeof window !== "undefined") localStorage.setItem("kc_hide_fp_guide", "1");
+                  const target = fpPendingSide === "front" ? fpFrontRef : fpBackRef;
+                  setFpGuideOpen(false);
+                  setFpPendingSide(null);
+                  target.current?.click();
+                }}>
+                  Mengerti, Pilih Gambar
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
