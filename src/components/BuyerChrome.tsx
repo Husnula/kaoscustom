@@ -15,14 +15,14 @@ export default function BuyerChrome({ children }: { children: React.ReactNode })
   const cartCount = state.cart.length;
 
   return (
-    <div className="mx-auto min-h-dvh max-w-6xl bg-[#fbfcfe] shadow-sm lg:border-x lg:border-slate-200">
+    <div className="mx-auto min-h-dvh w-full max-w-6xl overflow-x-clip bg-[#fbfcfe] shadow-sm lg:border-x lg:border-slate-200">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="flex items-center gap-3 px-4 py-3">
-          <Link href="/" className="flex items-center gap-2.5">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand text-sm font-black tracking-tight text-white">KC</span>
-            <span className="leading-tight">
-              <b className="block tracking-tight">{state.settings.storeName}</b>
-              <small className="font-semibold text-slate-500">Custom pakaian & preview 3D</small>
+        <div className="flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4 sm:py-3">
+          <Link href="/" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand text-sm sm:h-10 sm:w-10 font-black tracking-tight text-white">KC</span>
+            <span className="min-w-0 leading-tight">
+              <b className="block truncate text-sm tracking-tight min-[400px]:text-[15px] sm:text-base">{state.settings.storeName}</b>
+              <small className="hidden whitespace-nowrap font-semibold text-slate-500 min-[480px]:block">Custom pakaian & preview 3D</small>
             </span>
           </Link>
           {/* Menu atas untuk layar lebar */}
@@ -41,28 +41,28 @@ export default function BuyerChrome({ children }: { children: React.ReactNode })
               );
             })}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <Link href="/keranjang" aria-label={`Keranjang, ${cartCount} item`} className="chip relative !px-3 lg:hidden">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Link href="/keranjang" aria-label={`Keranjang, ${cartCount} item`} className="chip relative !px-2.5 sm:!px-3 lg:hidden">
               <Icon name="cart" className="h-5 w-5" />
               {cartCount > 0 && (
                 <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1 text-[11px] font-black text-white">{cartCount}</span>
               )}
             </Link>
-            <Link href="/login" className="chip">Masuk</Link>
-            <Link href="/admin" className="chip">Seller</Link>
+            <Link href="/login" className="chip !px-2 !text-[13px] min-[400px]:!px-2.5 sm:!px-3.5 sm:!text-sm">Masuk</Link>
+            <Link href="/admin" className="chip !px-2 !text-[13px] min-[400px]:!px-2.5 sm:!px-3.5 sm:!text-sm">Seller</Link>
           </div>
         </div>
       </header>
-      <main className="px-4 pb-28 pt-5 lg:pb-12">{children}</main>
+      <main className="px-3 pb-24 pt-4 sm:px-4 sm:pt-5 lg:pb-12">{children}</main>
       {/* Nav bawah hanya untuk layar kecil */}
-      <nav aria-label="Navigasi utama" className="fixed bottom-0 left-1/2 z-40 grid w-full max-w-6xl -translate-x-1/2 grid-cols-5 border-t border-slate-200 bg-white/95 px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur lg:hidden">
+      <nav aria-label="Navigasi utama" className="fixed bottom-0 left-1/2 z-40 grid w-full max-w-6xl -translate-x-1/2 grid-cols-5 border-t border-slate-200 bg-white/95 px-1 sm:px-2 pb-[env(safe-area-inset-bottom)] pt-1.5 backdrop-blur lg:hidden">
         {NAV.map(([href, label, icon]) => {
           const active = pathname === href;
           return (
             <Link key={href} href={href} aria-current={active ? "page" : undefined}
               aria-label={href === "/keranjang" && cartCount ? `${label}, ${cartCount} item` : label}
-              className={`grid min-h-11 place-items-center rounded-xl text-xs font-extrabold ${active ? "bg-brand-soft text-brand" : "text-slate-600"}`}>
-              <span className="relative flex flex-col items-center gap-0.5">
+              className={`grid min-h-11 min-w-0 place-items-center rounded-xl px-0.5 text-[11px] font-extrabold sm:text-xs ${active ? "bg-brand-soft text-brand" : "text-slate-600"}`}>
+              <span className="relative flex max-w-full flex-col items-center gap-0.5 truncate">
                 <Icon name={icon} className="h-5 w-5" />
                 {label}
                 {href === "/keranjang" && cartCount > 0 && (

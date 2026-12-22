@@ -182,8 +182,8 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
       )}
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
-        <div>
-          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea={showGuides} heightClass={present ? "h-[520px]" : "h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={effectiveCollar} viewMode={viewMode} fullPrint={fullPrint} snapshotRef={snapshotRef} />
+        <div className="min-w-0">
+          <GarmentPreview garment={product.garment} colorHex={colorHex} layers={layers} angle={angle} zoom={zoom} onAngle={setAngle} onZoom={setZoom} showPrintArea={showGuides} heightClass={present ? "h-[440px] sm:h-[520px]" : "h-[330px] sm:h-[390px]"} zoneColors={zoneColors} pattern={pattern} patternColor={patternColor} collar={effectiveCollar} viewMode={viewMode} fullPrint={fullPrint} snapshotRef={snapshotRef} />
           <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
             {ANGLES.map(([label, a, z]) => (
               <button key={label} className={`chip ${angle === a && zoom === z ? "chip-active" : ""}`} onClick={() => { setAngle(a); setZoom(z); }}>{label}</button>
@@ -212,17 +212,17 @@ export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
           <div className="mt-2 text-sm text-slate-600">
             <div><b className="text-ink">{product.name}</b></div>
             <div>{GARMENT_LABEL[product.garment]}, warna {colorName}, {price.qty} pcs</div>
-            <div className="text-xs">{designSummary}</div>
+            <div className="break-words text-xs">{designSummary}</div>
             {product.garment === "kaos_syari" && <div>Saran penempatan untuk kaos syar'i: Bawah Kanan atau Bawah Kiri.</div>}
             {product.garment === "hoodie" && <div>Desain depan ditaruh di atas kantong kangaroo.</div>}
           </div>
           {present && <div className="mt-2 rounded-2xl bg-brand p-4 text-center text-white"><div className="text-sm">Total untuk pelanggan</div><div className="text-3xl font-black">{rupiah(price.total)}</div></div>}
         </div>
 
-        <div className="card">
-          <div className="mb-4 grid grid-cols-6 gap-1.5">
+        <div className="card min-w-0">
+          <div className="mb-4 grid grid-cols-6 gap-1 sm:gap-1.5">
             {([["model", "Model"], ["zona", "Zona"], ["gambar", "Gambar"], ["teks", "Teks"], ["layer", "Layer"], ["ukuran", "Ukuran"]] as const).map(([id, label]) => (
-              <button key={id} onClick={() => setTab(id)} className={`min-h-11 rounded-xl text-xs font-extrabold ${tab === id ? "bg-brand text-white" : "bg-slate-100"}`}>{label}</button>
+              <button key={id} onClick={() => setTab(id)} className={`min-h-11 min-w-0 truncate rounded-xl px-0.5 text-[11px] font-extrabold sm:text-xs ${tab === id ? "bg-brand text-white" : "bg-slate-100"}`}>{label}</button>
             ))}
           </div>
 

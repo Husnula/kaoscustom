@@ -764,7 +764,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
   return (
     <div
       ref={rootRef}
-      className={`relative ${heightClass} select-none overflow-hidden rounded-3xl border border-slate-200 bg-[radial-gradient(circle_at_50%_18%,#ffffff,#e8eef7_72%)] ${onAngle ? "touch-none" : "touch-pan-y"}`}
+      className={`relative w-full max-w-full ${heightClass} select-none overflow-hidden rounded-3xl border border-slate-200 bg-[radial-gradient(circle_at_50%_18%,#ffffff,#e8eef7_72%)] ${onAngle ? "touch-none" : "touch-pan-y"}`}
       onPointerDown={(e) => {
         if (!onAngle) return;
         pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
