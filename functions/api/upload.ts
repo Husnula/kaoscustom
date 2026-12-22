@@ -6,7 +6,6 @@
  *
  * Binding & env yang dibutuhkan di Cloudflare Pages (lihat docs/R2_SETUP.md):
  * - PRODUCT_PHOTOS            : R2 bucket binding
- * - R2_PUBLIC_BASE_URL        : alamat publik bucket, mis. https://pub-xxxx.r2.dev
  * - NEXT_PUBLIC_SUPABASE_URL  : URL project Supabase (sudah ada untuk build)
  * - NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY : publishable key (sudah ada untuk build)
  *
@@ -26,7 +25,6 @@ interface R2BucketLike {
 }
 interface Env {
   PRODUCT_PHOTOS?: R2BucketLike;
-  R2_PUBLIC_BASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_URL?: string;
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
 }
@@ -50,8 +48,8 @@ const json = (body: unknown, status = 200) =>
 export async function onRequestPost(context: { request: Request; env: Env }): Promise<Response> {
   const { request, env } = context;
 
-  if (!env.PRODUCT_PHOTOS || !env.R2_PUBLIC_BASE_URL) {
-    return json({ error: "R2 belum dikonfigurasi (binding PRODUCT_PHOTOS / R2_PUBLIC_BASE_URL)." }, 501);
+  if (!env.PRODUCT_PHOTOS) {
+    return json({ error: "R2 belum dikonfigurasi (binding PRODUCT_PHOTOS)." }, 501);
   }
   const supabaseUrl = (env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
   const publishableKey = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
@@ -112,7 +110,8 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     },
   });
 
-  const base = env.R2_PUBLIC_BASE_URL.trim().replace(/\/$/, "");
-  const url = `${/^https?:\/\//i.test(base) ? base : `https://${base}`}/${key}`;
-  return json({ url, key, via: "r2" });
+  // URL domain sendiri: disajikan functions/foto/[[path]].ts dari bucket yang
+  // sama. Alamat pub-*.r2.dev ditolak sebagian jaringan/proxy buyer, jadi
+  // tidak dipakai lagi; bucket pun tidak perlu akses publik.
+  return json({ url: `/foto/${key}`, key, via: "r2" });
 }

@@ -3,6 +3,10 @@
 Foto produk (galeri + foto opsi variasi) disimpan di Cloudflare R2.
 Unggahnya lewat Pages Function `functions/api/upload.ts` di repo ini;
 admin cukup klik **Unggah Foto** di form produk, tidak perlu tempel URL.
+Foto disajikan ke buyer lewat domain toko sendiri di `/foto/<key>`
+(Pages Function `functions/foto/[[path]].ts`), bukan alamat
+`pub-xxxx.r2.dev` — sebagian jaringan/proxy menolak domain r2.dev
+padahal filenya ada, jadi bucket tidak perlu akses publik.
 
 Ikuti langkah ini berurutan, satu layar satu langkah. Semua di
 [dashboard Cloudflare](https://dash.cloudflare.com).
@@ -18,60 +22,54 @@ Ikuti langkah ini berurutan, satu layar satu langkah. Semua di
 
 ✅ Berhasil bila: bucket `kaoscustom-foto` muncul di daftar R2.
 
-## 2. Aktifkan akses publik bucket
+## 2. Akses publik bucket (opsional, boleh dilewati)
 
-Foto harus bisa dibuka buyer, jadi bucket perlu alamat publik.
+Foto disajikan lewat domain toko sendiri (`/foto/...`), jadi bucket
+**tidak perlu** akses publik. Langkah ini hanya bila ingin alamat
+`pub-xxxx.r2.dev` untuk keperluan lain:
 
 1. Klik bucket `kaoscustom-foto` → tab **Settings**.
 2. Bagian **Public Development URL** → klik **Enable**.
 3. Ketik `allow` pada kotak konfirmasi, klik **Allow**.
-4. Salin alamat yang muncul, bentuknya `https://pub-xxxxxxxx.r2.dev`.
 
-✅ Berhasil bila: ada alamat `https://pub-....r2.dev` dan statusnya aktif.
-
-> Catatan: alamat r2.dev cocok untuk mulai. Nanti bila sudah punya domain
-> sendiri, bisa diganti custom domain (mis. `foto.kaoscustom.id`) di bagian
-> **Custom Domains** pada tab Settings yang sama, lalu ganti env di langkah 4.
+Alamat r2.dev itu tidak dipakai aplikasi; foto lama yang terlanjur
+tersimpan dengan alamat r2.dev otomatis diubah aplikasi ke `/foto/...`.
 
 ## 3. Hubungkan bucket ke project Pages (binding)
 
 1. Menu kiri: **Workers & Pages**.
 2. Klik project Pages toko ini (**kaoscustom**).
-3. Tab **Settings** → bagian **Functions**.
-4. **R2 bucket bindings** → klik **Add binding**.
+3. Tab **Settings** → bagian **Bindings** (di UI lama: **Functions** →
+   **R2 bucket bindings**).
+4. Klik **+ Add**, geser daftarnya ke bawah, pilih **R2 bucket**.
 5. **Variable name** isi persis: `PRODUCT_PHOTOS`
 6. **R2 bucket** pilih `kaoscustom-foto`, klik **Save**.
+   Bucket dan project Pages harus satu akun Cloudflare yang sama;
+   bila pilihan bucket kosong, bucket-nya dibuat di akun lain.
 
-✅ Berhasil bila: di daftar R2 bucket bindings ada `PRODUCT_PHOTOS` →
+✅ Berhasil bila: di daftar Bindings ada `PRODUCT_PHOTOS` →
 `kaoscustom-foto`.
 
-## 4. Isi alamat publik sebagai env
+## 4. Env alamat publik (tidak perlu lagi)
 
-1. Masih di project Pages yang sama: tab **Settings** →
-   **Environment variables**.
-2. Klik **Add variable** (untuk **Production**).
-3. **Variable name**: `R2_PUBLIC_BASE_URL`
-4. **Value**: alamat dari langkah 2, mis. `https://pub-xxxxxxxx.r2.dev`
-   (tanpa garis miring di akhir).
-5. Klik **Save**.
+Dulu ada env `R2_PUBLIC_BASE_URL`; sekarang tidak dipakai karena URL
+foto hasil unggah berbentuk `/foto/<key>` di domain toko sendiri.
+Env itu boleh dibiarkan atau dihapus, tidak berpengaruh.
 
 Env Supabase yang sudah ada (`NEXT_PUBLIC_SUPABASE_URL` dan
 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) tidak perlu diubah; Function
 memakainya untuk memastikan yang unggah adalah admin yang login.
 
-✅ Berhasil bila: `R2_PUBLIC_BASE_URL` muncul di daftar Environment variables
-Production.
-
 ## 5. Redeploy
 
-Binding dan env baru berlaku setelah deploy berikutnya.
+Binding baru berlaku setelah deploy berikutnya.
 
 1. Tab **Deployments** → deployment terakhir → menu **⋯** →
    **Retry deployment**.
    (Atau push commit apa pun ke `main`, Cloudflare deploy otomatis.)
 2. Tunggu statusnya **Success**.
 
-✅ Berhasil bila: deployment terbaru berstatus Success setelah langkah 3–4.
+✅ Berhasil bila: deployment terbaru berstatus Success setelah langkah 3.
 
 ## 6. Uji unggah
 
@@ -81,8 +79,8 @@ Binding dan env baru berlaku setelah deploy berikutnya.
 3. Baca pesan yang muncul:
    - "Foto terunggah ke Cloudflare R2." → selesai, R2 jalan. 🎉
    - "R2 belum siap, foto terunggah ke Supabase Storage." → binding/env
-     belum terbaca; ulangi langkah 3–5, pastikan nama variabel persis
-     `PRODUCT_PHOTOS` dan `R2_PUBLIC_BASE_URL`.
+     belum terbaca; ulangi langkah 3 dan 5, pastikan nama binding persis
+     `PRODUCT_PHOTOS`.
    - "…disimpan lokal di perangkat ini" → R2 dan Supabase sama-sama belum
      siap; cek juga login admin dan migrasi SQL katalog.
 4. Foto opsi variasi: di bagian **4. Variasi**, sumbu desain punya tombol

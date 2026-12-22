@@ -357,33 +357,39 @@ export default function AdminProduk() {
         {state.products.map((p) => {
           const stock = totalStock(p);
           return (
-            <div key={p.id} className="card flex flex-wrap items-center gap-3">
-              {p.photos?.[0] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={normalizePhotoUrl(p.photos[0])} alt="" className="h-14 w-14 shrink-0 rounded-2xl bg-slate-50 object-contain" />
-              ) : (
-                <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-brand-soft text-sm font-black text-brand">KC</span>
-              )}
-              <div className="min-w-0 flex-1">
-                <b className="break-words">{p.name}</b>{" "}
-                <span className="badge">{productKind(p) === "jadi" ? "Produk Jadi" : "Custom"}</span>{" "}
-                <span className="badge">{GARMENT_LABEL[p.garment]}</span>
-                <div className="text-sm text-slate-500">{p.category ?? "-"} · {p.material}</div>
-                <div className="font-black text-brand">{priceRangeLabel(p)}</div>
-                <div className="text-sm text-slate-500">
-                  {(p.variants ?? []).length} kombinasi variasi · stok {stock == null ? "selalu tersedia" : stock}
-                  {p.compareAtPrice ? ` · coret ${rupiah(p.compareAtPrice)}` : ""}
+            <div key={p.id} className="card flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex min-w-0 items-start gap-3 sm:flex-1 sm:items-center">
+                {p.photos?.[0] ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={normalizePhotoUrl(p.photos[0])} alt="" className="h-14 w-14 shrink-0 rounded-2xl bg-slate-50 object-contain" />
+                ) : (
+                  <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-brand-soft text-sm font-black text-brand">KC</span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <b className="min-w-0 break-words">{p.name}</b>
+                    <span className="badge">{productKind(p) === "jadi" ? "Produk Jadi" : "Custom"}</span>
+                    <span className="badge">{GARMENT_LABEL[p.garment]}</span>
+                  </div>
+                  <div className="text-sm text-slate-500">{p.category ?? "-"} · {p.material}</div>
+                  <div className="font-black text-brand">{priceRangeLabel(p)}</div>
+                  <div className="text-sm text-slate-500">
+                    {(p.variants ?? []).length} kombinasi variasi · stok {stock == null ? "selalu tersedia" : stock}
+                    {p.compareAtPrice ? ` · coret ${rupiah(p.compareAtPrice)}` : ""}
+                  </div>
                 </div>
               </div>
-              <span className="badge">{productStatus(p) === "aktif" ? "Aktif" : productStatus(p) === "draft" ? "Draft" : "Arsip"}</span>
-              <button className="btn-ghost" onClick={() => setForm(structuredClone(p))}>Edit</button>
-              <button className="btn-ghost" onClick={() => { void duplicate(p); }}>Duplikat</button>
-              <button className="btn-ghost" onClick={() => { void toggleProduct(p); }}>
-                {p.active ? "Arsipkan" : "Aktifkan"}
-              </button>
-              <button className="btn-ghost !text-red-600" onClick={() => {
-                if (window.confirm(`Hapus produk "${p.name}"?`)) void deleteProduct(p.id);
-              }}>Hapus</button>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="badge">{productStatus(p) === "aktif" ? "Aktif" : productStatus(p) === "draft" ? "Draft" : "Arsip"}</span>
+                <button className="btn-ghost" onClick={() => setForm(structuredClone(p))}>Edit</button>
+                <button className="btn-ghost" onClick={() => { void duplicate(p); }}>Duplikat</button>
+                <button className="btn-ghost" onClick={() => { void toggleProduct(p); }}>
+                  {p.active ? "Arsipkan" : "Aktifkan"}
+                </button>
+                <button className="btn-ghost !text-red-600" onClick={() => {
+                  if (window.confirm(`Hapus produk "${p.name}"?`)) void deleteProduct(p.id);
+                }}>Hapus</button>
+              </div>
             </div>
           );
         })}

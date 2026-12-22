@@ -93,8 +93,10 @@ Ringkasnya: build command `npm run build`, output directory `out`, lalu isi
 Build environment variables Cloudflare (nilai `NEXT_PUBLIC_*` ditanam saat build).
 
 Foto produk diunggah ke **Cloudflare R2** lewat Pages Function
-`functions/api/upload.ts` (binding `PRODUCT_PHOTOS`, env `R2_PUBLIC_BASE_URL`,
-hanya admin login). Setup sekali jalan: [`docs/R2_SETUP.md`](docs/R2_SETUP.md).
+`functions/api/upload.ts` (binding `PRODUCT_PHOTOS`, hanya admin login)
+dan disajikan lewat domain sendiri di `/foto/<key>`
+(`functions/foto/[[path]].ts`), bukan alamat `pub-*.r2.dev`.
+Setup sekali jalan: [`docs/R2_SETUP.md`](docs/R2_SETUP.md).
 Bila R2 belum dikonfigurasi, unggahan jatuh ke Supabase Storage
 `product-photos`, terakhir data-URL lokal, dengan pesan status ke admin.
 Tidak ada server dan tidak ada adapter: semua halaman dirender statis, model 3D
