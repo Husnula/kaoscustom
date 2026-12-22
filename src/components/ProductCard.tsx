@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import GarmentPreview from "./GarmentPreview";
+import GarmentPoster from "./GarmentPoster";
 import { discountPercent, priceRangeLabel, rupiah } from "@/lib/pricing";
 import { productKind, type Product } from "@/lib/types";
 import { normalizePhotoUrl } from "@/lib/photo-url";
@@ -17,7 +17,7 @@ export default function ProductCard({ product, sold }: { product: Product; sold:
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photo} alt={product.name} className="h-36 w-full rounded-2xl bg-slate-50 object-contain sm:h-52" />
         ) : (
-          <GarmentPreview garment={product.garment} colorHex="#173f7a" layers={[]} angle={-14} heightClass="h-36 sm:h-52" />
+          <GarmentPoster garment={product.garment} heightClass="h-36 sm:h-52" label={product.name} />
         )}
         <span className="badge absolute left-2 top-2">{kind === "jadi" ? "Produk Jadi" : "Custom 3D"}</span>
         {disc > 0 && (

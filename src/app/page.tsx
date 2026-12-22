@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import BuyerChrome from "@/components/BuyerChrome";
-import GarmentPreview from "@/components/GarmentPreview";
+import LazyGarmentPreview from "@/components/LazyGarmentPreview";
+import GarmentPoster from "@/components/GarmentPoster";
+import { normalizePhotoUrl } from "@/lib/photo-url";
 import Icon, { type IconName } from "@/components/Icon";
 import { useStore } from "@/lib/store";
 import { rupiah } from "@/lib/pricing";
@@ -44,7 +46,7 @@ export default function Home() {
             <Link href="/katalog" className="btn-ghost min-w-[140px] flex-1 sm:flex-none">Lihat Katalog</Link>
           </div>
         </div>
-        <GarmentPreview garment="kaos_pendek" colorHex="#173f7a" angle={angle} onAngle={setAngle} heightClass="h-[330px] sm:h-[420px]"
+        <LazyGarmentPreview garment="kaos_pendek" colorHex="#173f7a" angle={angle} onAngle={setAngle} heightClass="h-[330px] sm:h-[420px]"
           layers={[
             { id: "h1", side: "front", kind: "template", image: artUriById("kelas-angkatan"), label: "Kelas / Angkatan", text: "", color: "#fff", preset: "tengah_depan", x: 50, y: 45, scale: 1.3, rotation: 0, visible: true },
           ]} />
@@ -91,7 +93,12 @@ export default function Home() {
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
           {products.map((p) => (
             <Link key={p.id} href={`/produk?id=${encodeURIComponent(p.id)}`} className="card p-3 transition hover:border-brand/40 hover:shadow-card">
-              <GarmentPreview garment={p.garment} colorHex="#173f7a" layers={[]} angle={-14} heightClass="h-36 sm:h-44" />
+              {normalizePhotoUrl(p.photos?.[0]) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={normalizePhotoUrl(p.photos?.[0])} alt={p.name} loading="lazy" decoding="async" className="h-36 w-full rounded-2xl bg-slate-50 object-contain sm:h-44" />
+              ) : (
+                <GarmentPoster garment={p.garment} heightClass="h-36 sm:h-44" label={p.name} />
+              )}
               <b className="mt-3 block">{p.name}</b>
               <span className="text-sm text-slate-500">{GARMENT_LABEL[p.garment]}</span>
               <div className="mt-1 font-black text-brand">mulai {rupiah(p.basePrice)}</div>

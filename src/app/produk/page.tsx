@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useMemo, useState } from "react";
 import BuyerChrome from "@/components/BuyerChrome";
-import GarmentPreview from "@/components/GarmentPreview";
+import LazyGarmentPreview from "@/components/LazyGarmentPreview";
 import ProductCard from "@/components/ProductCard";
 import { useStore } from "@/lib/store";
 import { discountPercent, priceRange, priceRangeLabel, rupiah } from "@/lib/pricing";
@@ -87,7 +87,7 @@ function Detail() {
               <img src={activePhoto} alt={product.name}
                 className="aspect-square w-full rounded-3xl border border-slate-200 bg-slate-50 object-contain" />
             ) : (
-              <GarmentPreview garment={product.garment} colorHex="#173f7a" layers={[]} angle={-10} heightClass="h-[340px] sm:h-[440px]" />
+              <LazyGarmentPreview garment={product.garment} colorHex="#173f7a" layers={[]} angle={-10} heightClass="h-[340px] sm:h-[440px]" />
             )}
             <span className="badge absolute left-3 top-3">{kind === "jadi" ? "Produk Jadi" : "Custom 3D"}</span>
             {disc > 0 && <span className="absolute right-3 top-3 rounded-full bg-red-600 px-2.5 py-1 text-sm font-black text-white">-{disc}%</span>}

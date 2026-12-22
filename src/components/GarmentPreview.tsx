@@ -27,6 +27,8 @@ interface Props {
   fullPrint?: FullPrintConfig;
   /** Studio mengisi ref ini untuk tombol Unduh Preview (PNG). */
   snapshotRef?: { current: (() => void) | null };
+  /** Dipanggil saat model 3D siap / gagal, untuk memudarkan poster. */
+  onReady?: () => void;
 }
 
 const GARMENT_INDEX: Record<GarmentType, number> = {
@@ -336,7 +338,7 @@ function makeEmptyTex() {
   return t;
 }
 
-export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]", zoneColors, pattern = "polos", patternColor = "#ffffff", collar, viewMode = "3d", fullPrint, snapshotRef }: Props) {
+export default function GarmentPreview({ garment, colorHex, layers, angle, zoom = 1, onAngle, onZoom, showPrintArea = false, heightClass = "h-[380px]", zoneColors, pattern = "polos", patternColor = "#ffffff", collar, viewMode = "3d", fullPrint, snapshotRef, onReady }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<THREE.Group | null>(null);
@@ -598,7 +600,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
           });
         }
         group.add(model);
-        setLoaded(true); setFailed(false);
+        setLoaded(true); setFailed(false); onReady?.();
         drawSideRef.current("front");
         drawSideRef.current("back");
       },
@@ -611,7 +613,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
         if (allowFallback) {
           setVariantMissing(true);
           loadModel(SHORT_SLEEVE_MODEL_FILE.crew, false);
-        } else { setFailed(true); setLoaded(false); }
+        } else { setFailed(true); setLoaded(false); onReady?.(); }
       },
     );
     loadModel(primaryUrl, garment === "kaos_pendek" && variant !== "crew");
@@ -787,7 +789,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
       <div ref={mountRef} className="absolute inset-0" />
       {failed && <FallbackGarment garment={garment} colorHex={colorHex} angle={angle} />}
       {!loaded && !failed && (
-        <div className="absolute inset-0 grid place-items-center text-sm font-bold text-slate-500">Menyiapkan preview 3D…</div>
+        <div className="absolute bottom-14 left-1/2 -translate-x-1/2 rounded-full bg-white/85 px-3 py-1 text-xs font-bold text-slate-500">Menyiapkan 3D…</div>
       )}
       {/* Overlay HTML hanya untuk fallback tanpa model; saat model termuat
           desain dirender sebagai tekstur di permukaan mesh. */}
@@ -808,7 +810,7 @@ export default function GarmentPreview({ garment, colorHex, layers, angle, zoom 
               >
                 {l.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={l.image} alt="Desain" className="w-full object-contain" style={{ height: "auto", maxHeight: chest ? 64 : bottom ? 96 : 150 }} />
+                  <img src={l.image} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} className="w-full object-contain" style={{ height: "auto", maxHeight: chest ? 64 : bottom ? 96 : 150 }} />
                 ) : l.icon ? (
                   <div className={`${l.text ? "text-4xl" : "text-5xl"} leading-none`}>{l.icon}</div>
                 ) : null}
