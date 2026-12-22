@@ -14,8 +14,16 @@ const ANGLES: [string, number, number][] = [["Depan", 0, 1], ["Belakang", 180, 1
 export default function Studio({ mode }: { mode: "buyer" | "admin" }) {
   const { state, addToCart, createOrder, toast } = useStore();
   const router = useRouter();
-  const activeProducts = state.products.filter((p) => p.active);
+  const activeProducts = state.products.filter((p) => p.active && (p.kind ?? "custom") === "custom");
   const [productId, setProductId] = useState(activeProducts[0]?.id ?? "");
+  // Dari halaman detail produk: /studio?garment=hoodie memilih model yang sama.
+  useEffect(() => {
+    const g = new URLSearchParams(window.location.search).get("garment");
+    if (!g) return;
+    const match = state.products.find((p) => p.active && (p.kind ?? "custom") === "custom" && p.garment === g);
+    if (match) setProductId(match.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.products.length]);
   const product = activeProducts.find((p) => p.id === productId) ?? activeProducts[0];
   const [colorName, setColorName] = useState("Navy");
   const [colorHex, setColorHex] = useState("#173f7a");

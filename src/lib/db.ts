@@ -1,6 +1,6 @@
 import { getSupabase } from "./supabase";
 import type { CartItem, ColorPreset, GarmentType, Order, OrderStatus, Product, Settings, Size, Voucher } from "./types";
-import { SIZES, uid } from "./types";
+import { uid } from "./types";
 
 /**
  * Semua akses Supabase untuk data toko: pengaturan, voucher, warna, stok,
@@ -183,6 +183,8 @@ export async function lookupVoucher(code: string): Promise<VoucherLookupResult |
 // ---------------------------------------------------------------------------
 
 export function productFromRow(row: Record<string, unknown>): Product {
+  const aktif = row.aktif !== false;
+  const status = str(row.status) as Product["status"];
   return {
     id: str(row.id),
     name: str(row.nama),
@@ -190,7 +192,19 @@ export function productFromRow(row: Record<string, unknown>): Product {
     material: str(row.bahan),
     description: str(row.deskripsi),
     basePrice: num(row.harga_dasar),
-    active: row.aktif !== false,
+    active: aktif,
+    kind: str(row.jenis) === "jadi" ? "jadi" : "custom",
+    category: str(row.kategori) || undefined,
+    brand: str(row.merek) || undefined,
+    photos: Array.isArray(row.foto) ? (row.foto as unknown[]).map((x) => str(x)).filter(Boolean) : [],
+    specs: row.spesifikasi && typeof row.spesifikasi === "object" ? (row.spesifikasi as Record<string, string>) : {},
+    weightGram: row.berat_gram == null ? undefined : num(row.berat_gram),
+    preorderDays: row.preorder_hari == null ? undefined : num(row.preorder_hari),
+    shipFrom: str(row.dikirim_dari) || undefined,
+    status: ["draft", "aktif", "arsip"].includes(status ?? "") ? status : aktif ? "aktif" : "arsip",
+    compareAtPrice: row.harga_coret == null ? undefined : num(row.harga_coret),
+    variantAxes: Array.isArray(row.sumbu_variasi) ? (row.sumbu_variasi as Product["variantAxes"]) : [],
+    variants: Array.isArray(row.variasi) ? (row.variasi as Product["variants"]) : [],
   };
 }
 
@@ -198,30 +212,51 @@ export async function loadProducts(): Promise<Product[]> {
   const sb = client();
   const { data, error } = await sb.from("products").select("*").order("urutan").order("nama");
   if (error) fail(error, "Gagal membaca katalog produk.");
-  return ((data ?? []) as Record<string, unknown>[]).map(productFromRow);
+  const rows = ((data ?? []) as Record<string, unknown>[]).map(productFromRow);
+  // Sebelum migrasi katalog dijalankan, produk jadi contoh tetap tampil dari seed lokal.
+  const { seedReadyProduct } = await import("./seed");
+  if (!rows.some((p) => p.id === seedReadyProduct.id || p.name === seedReadyProduct.name)) {
+    rows.push(seedReadyProduct);
+  }
+  return rows;
 }
 
 export async function saveProduct(p: Product): Promise<Product> {
   const sb = client();
-  const row = {
-    nama: p.name,
-    garment_type: p.garment,
-    bahan: p.material,
-    deskripsi: p.description,
-    harga_dasar: p.basePrice,
-    aktif: p.active,
+  const status = p.status ?? (p.active ? "aktif" : "arsip");
+  const legacy = {
+    nama: p.name, garment_type: p.garment, bahan: p.material,
+    deskripsi: p.description, harga_dasar: p.basePrice, aktif: status === "aktif",
   };
-  const query = isUuid(p.id)
-    ? sb.from("products").upsert({ id: p.id, ...row })
-    : sb.from("products").insert(row);
-  const { data, error } = await query.select().single();
-  if (error) fail(error, "Gagal menyimpan produk.");
+  const full = {
+    ...legacy,
+    jenis: p.kind ?? "custom", kategori: p.category ?? null, merek: p.brand ?? null,
+    foto: p.photos ?? [], spesifikasi: p.specs ?? {},
+    berat_gram: p.weightGram ?? null, preorder_hari: p.preorderDays ?? 0,
+    dikirim_dari: p.shipFrom ?? null, status,
+    harga_coret: p.compareAtPrice ?? null,
+    sumbu_variasi: p.variantAxes ?? [], variasi: p.variants ?? [],
+  };
+  const run = (row: Record<string, unknown>) =>
+    isUuid(p.id)
+      ? sb.from("products").upsert({ id: p.id, ...row }).select().single()
+      : sb.from("products").insert(row).select().single();
+  let { data, error } = await run(full);
+  if (error && /column|schema cache/i.test(error.message ?? "")) {
+    // Migrasi katalog belum dijalankan user: simpan kolom lama saja.
+    ({ data, error } = await run(legacy));
+    if (!error) return { ...p, id: str((data as Record<string, unknown>).id) };
+  }
+  if (error) fail(error, "Gagal menyimpan produk. Jalankan migrasi katalog Shopee bila kolom baru belum ada.");
   return productFromRow(data as Record<string, unknown>);
 }
 
 export async function setProductActive(id: string, active: boolean): Promise<void> {
   const sb = client();
-  const { error } = await sb.from("products").update({ aktif: active }).eq("id", id);
+  let { error } = await sb.from("products").update({ aktif: active, status: active ? "aktif" : "arsip" }).eq("id", id);
+  if (error && /column|schema cache/i.test(error.message ?? "")) {
+    ({ error } = await sb.from("products").update({ aktif: active }).eq("id", id));
+  }
   if (error) fail(error, "Gagal mengubah status produk.");
 }
 
@@ -229,6 +264,16 @@ export async function deleteProduct(id: string): Promise<void> {
   const sb = client();
   const { error } = await sb.from("products").delete().eq("id", id);
   if (error) fail(error, "Gagal menghapus produk.");
+}
+
+/** Unggah foto produk ke bucket product-photos, kembalikan URL publik. */
+export async function uploadProductPhoto(file: File): Promise<string> {
+  const sb = client();
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const { error } = await sb.storage.from("product-photos").upload(path, file, { contentType: file.type || undefined });
+  if (error) fail(error, "Unggah foto gagal. Pastikan bucket product-photos sudah dibuat.");
+  return sb.storage.from("product-photos").getPublicUrl(path).data.publicUrl;
 }
 
 export async function loadColors(): Promise<ColorPreset[]> {
@@ -393,7 +438,7 @@ const PAYMENT_TO_DB: Record<Order["paymentStatus"], string> = {
 };
 
 function itemsFromRows(rows: Record<string, unknown>[]): CartItem[] {
-  const groups = new Map<string, { item: CartItem; sizes: Record<Size, number> }>();
+  const groups = new Map<string, { item: CartItem; sizes: Record<string, number> }>();
   for (const r of rows) {
     const payload = (r.payload && typeof r.payload === "object" ? r.payload : null) as CartItem | null;
     const key =
@@ -401,7 +446,7 @@ function itemsFromRows(rows: Record<string, unknown>[]): CartItem[] {
       [str(r.nama_produk_snapshot), str(r.nama_warna_snapshot), num(r.harga_satuan)].join("|");
     let group = groups.get(key);
     if (!group) {
-      const sizes: Record<Size, number> = { S: 0, M: 0, L: 0, XL: 0, XXL: 0 };
+      const sizes: Record<string, number> = {};
       group = {
         sizes,
         item:
@@ -422,11 +467,11 @@ function itemsFromRows(rows: Record<string, unknown>[]): CartItem[] {
       };
       groups.set(key, group);
     }
-    const size = str(r.ukuran) as Size;
-    if (SIZES.includes(size)) group.sizes[size] += num(r.jumlah);
+    const size = str(r.ukuran);
+    if (size) group.sizes[size] = (group.sizes[size] ?? 0) + num(r.jumlah);
   }
   return [...groups.values()].map(({ item, sizes }) => {
-    const qty = SIZES.reduce((a, s) => a + sizes[s], 0) || item.qty;
+    const qty = Object.values(sizes).reduce((a, b) => a + b, 0) || item.qty;
     return { ...item, sizeMatrix: { ...sizes }, qty, total: item.total || qty * item.unitPrice };
   });
 }

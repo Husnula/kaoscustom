@@ -90,7 +90,7 @@ export default function Home() {
         </div>
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
           {products.map((p) => (
-            <Link key={p.id} href="/studio" className="card p-3 transition hover:border-brand/40 hover:shadow-card">
+            <Link key={p.id} href={`/produk?id=${encodeURIComponent(p.id)}`} className="card p-3 transition hover:border-brand/40 hover:shadow-card">
               <GarmentPreview garment={p.garment} colorHex="#173f7a" layers={[]} angle={-14} heightClass="h-36 sm:h-44" />
               <b className="mt-3 block">{p.name}</b>
               <span className="text-sm text-slate-500">{GARMENT_LABEL[p.garment]}</span>

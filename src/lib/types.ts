@@ -4,7 +4,56 @@ export type Size = "S" | "M" | "L" | "XL" | "XXL";
 export type Side = "front" | "back";
 export type Preset = "dada_kiri" | "dada_kanan" | "tengah_depan" | "bawah_kiri" | "bawah_kanan" | "belakang_tengah" | "belakang_atas" | "manual";
 
-export interface Product { id: string; name: string; garment: GarmentType; material: string; description: string; basePrice: number; active: boolean; }
+export type ProductKind = "custom" | "jadi";
+export type ProductStatus = "draft" | "aktif" | "arsip";
+export interface VariantOption { name: string; photo?: string; }
+export interface VariantAxis { name: string; options: VariantOption[]; }
+export interface ProductVariant {
+  id: string;
+  /** Nama opsi terpilih per sumbu, urut sesuai variantAxes. */
+  combo: string[];
+  price: number;
+  /** null/kosong = selalu tersedia (produksi sendiri). */
+  stock?: number | null;
+  sku?: string;
+}
+export interface Product {
+  id: string; name: string; garment: GarmentType; material: string;
+  description: string; basePrice: number; active: boolean;
+  /** custom = desain sendiri di Studio; jadi = desain tetap ala Shopee. */
+  kind?: ProductKind;
+  category?: string; brand?: string;
+  /** Galeri foto (URL publik / data URL demo). Foto pertama = sampul. */
+  photos?: string[];
+  /** Spesifikasi terstruktur ala Shopee: kunci -> nilai. */
+  specs?: Record<string, string>;
+  weightGram?: number; preorderDays?: number; shipFrom?: string;
+  status?: ProductStatus;
+  /** Harga coret untuk badge diskon (opsional). */
+  compareAtPrice?: number;
+  variantAxes?: VariantAxis[];
+  variants?: ProductVariant[];
+}
+export const productKind = (p: Product): ProductKind => p.kind ?? "custom";
+export const productStatus = (p: Product): ProductStatus => p.status ?? (p.active ? "aktif" : "arsip");
+export const isProductVisible = (p: Product) => productStatus(p) === "aktif";
+export const ALL_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "Anak"];
+export const SIZE_CHART_TEMPLATE = `Size Chart Kaos Dewasa (Lebar Dada x Panjang):
+S: L 46 cm, P 67 cm
+M: L 48 cm, P 71 cm
+L: L 50 cm, P 72 cm
+XL: L 52 cm, P 73 cm
+XXL: L 57 cm, P 74 cm
+3XL: L 59 cm, P 77 cm
+4XL: L 61 cm, P 77 cm
+5XL: L 63 cm, P 80 cm
+
+Size Chart Kaos Anak:
+Size 2 = L 27 cm, P 35 cm (anak 2 tahun)
+Size 4 = L 28 cm, P 39 cm (anak 4 tahun)
+Size 6 = L 34 cm, P 45 cm (anak 6 tahun)
+Size 8-10 = L 38 cm, P 50 cm (anak 8-10 tahun)
+XS = anak 12 tahun`;
 export interface ColorPreset { id: string; name: string; hex: string; active: boolean; }
 export interface DesignTemplate {
   id: string; name: string; text: string; active: boolean;
@@ -33,12 +82,14 @@ export const COLLAR_LABEL: Record<CollarType, string> = {
 };
 export interface CartItem {
   id: string; productId: string; productName: string; garment: GarmentType;
-  colorName: string; colorHex: string; sizeMatrix: Record<Size, number>;
+  colorName: string; colorHex: string; sizeMatrix: Record<string, number>;
   qty: number; unitPrice: number; total: number; layers: DesignLayer[];
   /** Pilihan zona/pola/kerah Studio. Ikut tersimpan di payload pesanan
    *  yang sudah ada (JSON item), tanpa perubahan skema Supabase. */
   zoneColors?: ZoneColors; pattern?: PatternType; patternColor?: string;
   collar?: CollarType; designSummary?: string;
+  /** Produk jadi: label variasi terpilih + foto sampul untuk keranjang/faktur. */
+  kind?: ProductKind; variantLabel?: string; photo?: string; sku?: string;
 }
 export interface Order {
   id: string; number: string; invoiceNumber: string;

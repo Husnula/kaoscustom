@@ -13,7 +13,7 @@ export function waLink(order: Order, storeName: string, template: string, produc
     .replaceAll("{total}", rupiah(order.total)).replaceAll("{status}", order.status)
     .replaceAll("{produksi}", productionDays)
     + "\n\nRincian:\n" + order.items.map((i) =>
-      `- ${i.productName} (${GARMENT_LABEL[i.garment]}) ${i.colorName}, ${sizeSummary(i)}, ${i.qty} pcs = ${rupiah(i.total)}`).join("\n");
+      `- ${i.productName} (${GARMENT_LABEL[i.garment]}) ${i.kind === "jadi" ? `variasi ${i.variantLabel ?? i.colorName}` : i.colorName}, ${sizeSummary(i)}, ${i.qty} pcs = ${rupiah(i.total)}`).join("\n");
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
@@ -61,7 +61,7 @@ export default function Invoice({ order }: { order: Order }) {
             <div>
               <b>{i.productName}</b>
               <div className="text-slate-500">
-                {GARMENT_LABEL[i.garment]}, warna {i.colorName}, ukuran {sizeSummary(i)}
+                {GARMENT_LABEL[i.garment]}, {i.kind === "jadi" ? `variasi ${i.variantLabel ?? i.colorName}` : `warna ${i.colorName}`}, ukuran {sizeSummary(i)}
               </div>
               <div className="text-slate-500">Desain: {layerSummary(i)}</div>
               <div className="text-slate-500">{i.qty} pcs × {rupiah(i.unitPrice)}</div>

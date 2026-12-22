@@ -29,6 +29,23 @@ const CART_KEY = "kaoscustom-cart-v2";
 const ORDERS_KEY = "kaoscustom-orders-v2";
 /** Template desain belum dipindah ke Supabase, jadi disimpan di perangkat ini. */
 const TEMPLATES_KEY = "kaoscustom-templates-v3";
+const PRODUCTS_KEY = "kaoscustom-products-v1";
+/** Produk demo tersimpan di perangkat; data lama dilengkapi field katalog baru
+ *  dan contoh produk jadi ditambahkan bila belum ada. */
+function loadLocalProducts(): Product[] {
+  const saved = readArray<Product>(PRODUCTS_KEY);
+  const base = saved.length ? saved : seedProducts;
+  const merged: Product[] = base.map((p) => ({
+    ...p, kind: p.kind ?? "custom" as const,
+    status: p.status ?? (p.active ? "aktif" as const : "arsip" as const),
+    photos: p.photos ?? [], specs: p.specs ?? {},
+    variantAxes: p.variantAxes ?? [], variants: p.variants ?? [],
+  }));
+  for (const seed of seedProducts) {
+    if (!merged.some((p) => p.id === seed.id)) merged.push(seed);
+  }
+  return merged;
+}
 const TEMPLATES_KEY_V2 = "kaoscustom-templates-v2";
 /** Migrasi template lama (emoji) ke galeri artwork: template bawaan lama
  *  diganti galeri baru, template custom buatan admin tetap dipertahankan. */
@@ -187,6 +204,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!supabaseConfigured) {
       setState((s) => ({
         ...s,
+        products: loadLocalProducts(),
         templates: savedTemplates,
         cart: savedCart,
         orders: mergeOrders(seedOrders, localOrders.current, true),
@@ -250,6 +268,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }, 500);
     return () => window.clearTimeout(timer);
   }, [state.cart, dataReady, session]);
+
+  // Produk demo lokal: simpan tiap perubahan agar edit admin tidak hilang.
+  useEffect(() => {
+    if (dataReady && demoMode) writeArray(PRODUCTS_KEY, state.products);
+  }, [state.products, dataReady, demoMode]);
 
   // Template desain masih lokal (belum ada tabelnya di aplikasi ini).
   useEffect(() => {
@@ -473,7 +496,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [state.stock, toast]);
 
-  const saveProduct = useCallback(async (product: Product): Promise<boolean> => {
+  const saveProduct = useCallback(async (raw: Product): Promise<boolean> => {
+    const status = raw.status ?? (raw.active ? "aktif" : "arsip");
+    const product: Product = { ...raw, status, active: status === "aktif" };
     if (!supabaseConfigured) {
       setState((s) => ({
         ...s,
@@ -502,12 +527,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const toggleProduct = useCallback(async (product: Product) => {
     const next = !product.active;
-    setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: next } : p)) }));
+    setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: next, status: next ? "aktif" as const : "arsip" as const } : p)) }));
     if (!supabaseConfigured) return;
     try {
       await db.setProductActive(product.id, next);
     } catch (e) {
-      setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: !next } : p)) }));
+      setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: !next, status: !next ? "aktif" as const : "arsip" as const } : p)) }));
       toast(`Gagal mengubah produk: ${db.errorText(e)}`);
     }
   }, [toast]);

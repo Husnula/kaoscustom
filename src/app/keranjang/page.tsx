@@ -81,14 +81,19 @@ export default function Keranjang() {
       <div className="mt-4 grid gap-3">
         {state.cart.map((i) => (
           <div key={i.id} className="card flex items-start gap-3">
-            <span aria-hidden className="h-16 w-16 shrink-0 rounded-2xl ring-1 ring-slate-200" style={{ background: i.colorHex }} />
+            {i.photo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={i.photo} alt="" className="h-16 w-16 shrink-0 rounded-2xl bg-slate-50 object-contain ring-1 ring-slate-200" />
+            ) : (
+              <span aria-hidden className="h-16 w-16 shrink-0 rounded-2xl ring-1 ring-slate-200" style={{ background: i.colorHex }} />
+            )}
             <div className="min-w-0 flex-1">
               <b className="block">{i.productName}</b>
               <p className="text-sm text-slate-600">
-                {GARMENT_LABEL[i.garment]}, warna {i.colorName}, {i.qty} pcs
+                {GARMENT_LABEL[i.garment]}{i.kind === "jadi" ? `, variasi ${i.variantLabel ?? i.colorName}` : `, warna ${i.colorName}`}, {i.qty} pcs
               </p>
               <p className="text-sm text-slate-600">Ukuran {sizeSummary(i)}</p>
-              <p className="text-sm text-slate-600">Desain {layerSummary(i)}</p>
+              {i.kind !== "jadi" && <p className="text-sm text-slate-600">Desain {layerSummary(i)}</p>}
               <div className="mt-1 font-black text-brand">{rupiah(i.total)}</div>
             </div>
             <button className="btn-ghost" onClick={() => removeCart(i.id)}>Hapus</button>

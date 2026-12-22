@@ -1,5 +1,6 @@
 import type { ColorPreset, DesignTemplate, Order, Product, Settings, Voucher } from "./types";
-import { TEMPLATE_ART } from "./template-art";
+import { TEMPLATE_ART, artUriById } from "./template-art";
+import { SIZE_CHART_TEMPLATE } from "./types";
 
 export const seedProducts: Product[] = [
   { id: "p-pendek", name: "Kaos Basic 30s", garment: "kaos_pendek", material: "Katun combed 30s", description: "Adem untuk harian, pilihan paling aman untuk pesan banyak.", basePrice: 65000, active: true },
@@ -8,6 +9,52 @@ export const seedProducts: Product[] = [
   { id: "p-hoodie", name: "Hoodie Fleece Premium", garment: "hoodie", material: "Fleece 300 gsm", description: "Hood dengan tali, kantong kangaroo, manset & hem ribbed.", basePrice: 155000, active: true },
   { id: "p-syari", name: "Kaos Syar'i Longgar", garment: "kaos_syari", material: "Katun combed premium", description: "Potongan longgar, panjang sampai di atas lutut, lengan panjang, kerah tertutup rapi.", basePrice: 125000, active: true },
 ];
+
+/** Contoh produk jadi ala Shopee: desain tetap, variasi desain x ukuran. */
+const readySizes = ["S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "Anak"];
+const readyPrice: Record<string, number> = { Anak: 49000, S: 59000, M: 59000, L: 65000, XL: 69000, XXL: 75000, "3XL": 79000, "4XL": 82000, "5XL": 85000 };
+const readyDesigns = [
+  { name: "Desain 1", art: "wisata-pantai" }, { name: "Desain 2", art: "retro" },
+  { name: "Desain 3", art: "petualang" }, { name: "Desain 4", art: "kuliner" },
+];
+export const seedReadyProduct: Product = {
+  id: "p-oleh-oleh", name: "Kaos Oleh-Oleh Nusantara Putih Cotton 30s Souvenir Premium",
+  garment: "kaos_pendek", material: "Katun combed 30s", kind: "jadi",
+  category: "Oleh-oleh", brand: "KaosCustom.id", status: "aktif", active: true,
+  basePrice: 49000, compareAtPrice: 99000, weightGram: 200, preorderDays: 0,
+  shipFrom: "Kab. Bandung Barat",
+  photos: readyDesigns.map((d) => artUriById(d.art) ?? ""),
+  specs: {
+    Kategori: "Pakaian > Atasan > Kaos", Merek: "KaosCustom.id", Bahan: "Katun",
+    Motif: "Oleh-oleh daerah", "Asal Produk": "Indonesia",
+    "Panjang Lengan": "Lengan Pendek", "Garis Leher": "Kerah Bulat",
+    "Ukuran Jumbo": "Ya", Musim: "Musim Panas", "Produk Custom": "Tidak",
+    "Dikirim Dari": "Kab. Bandung Barat",
+  },
+  description: "Barang selalu ready, bisa untuk cowok dan cewek.\nTersedia size dari anak sampai 5XL, banyak pilihan desain.\n\n" + SIZE_CHART_TEMPLATE,
+  variantAxes: [
+    { name: "Variasi Desain", options: readyDesigns.map((d) => ({ name: d.name, photo: artUriById(d.art) })) },
+    { name: "Ukuran", options: readySizes.map((name) => ({ name })) },
+  ],
+  variants: readyDesigns.flatMap((d, di) => readySizes.map((size) => ({
+    id: `v-oleh-${di}-${size}`, combo: [d.name, size], price: readyPrice[size],
+    stock: null, sku: `OLEH-D${di + 1}-${size}`,
+  }))),
+};
+seedProducts.push(seedReadyProduct);
+for (const p of seedProducts) {
+  p.kind = p.kind ?? "custom";
+  p.status = p.status ?? "aktif";
+  p.category = p.category ?? "Pakaian Custom";
+  p.brand = p.brand ?? "KaosCustom.id";
+  p.photos = p.photos ?? [];
+  p.specs = p.specs ?? { Bahan: p.material, "Produk Custom": p.kind === "custom" ? "Ya" : "Tidak" };
+  p.weightGram = p.weightGram ?? 250;
+  p.preorderDays = p.preorderDays ?? 0;
+  p.shipFrom = p.shipFrom ?? "Yogyakarta";
+  p.variantAxes = p.variantAxes ?? [];
+  p.variants = p.variants ?? [];
+}
 
 export const seedColors: ColorPreset[] = [
   ["Navy", "#173f7a"], ["Hitam", "#20242b"], ["Putih", "#f8fafc"], ["Maroon", "#7f1d2d"],

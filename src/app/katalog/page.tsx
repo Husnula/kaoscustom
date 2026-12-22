@@ -1,51 +1,55 @@
 "use client";
-import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import BuyerChrome from "@/components/BuyerChrome";
-import GarmentPreview from "@/components/GarmentPreview";
+import ProductCard from "@/components/ProductCard";
 import { useStore } from "@/lib/store";
-import { rupiah } from "@/lib/pricing";
-import { GARMENT_LABEL, type GarmentType } from "@/lib/types";
+import { isProductVisible, productKind, type ProductKind } from "@/lib/types";
 
 export default function Katalog() {
   const { state } = useStore();
-  const [filter, setFilter] = useState<"semua" | GarmentType>("semua");
+  const [kind, setKind] = useState<"semua" | ProductKind>("semua");
+  const [category, setCategory] = useState("semua");
   const [q, setQ] = useState("");
-  const items = state.products.filter((p) => p.active
-    && (filter === "semua" || p.garment === filter)
+  const visible = state.products.filter(isProductVisible);
+  const categories = useMemo(
+    () => [...new Set(visible.map((p) => p.category).filter(Boolean))] as string[],
+    [visible],
+  );
+  const soldBy = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const o of state.orders) for (const i of o.items) {
+      map.set(i.productId, (map.get(i.productId) ?? 0) + i.qty);
+    }
+    return map;
+  }, [state.orders]);
+  const items = visible.filter((p) =>
+    (kind === "semua" || productKind(p) === kind)
+    && (category === "semua" || p.category === category)
     && p.name.toLowerCase().includes(q.toLowerCase()));
   return (
     <BuyerChrome>
-      <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Katalog Pakaian</h1>
-      <label htmlFor="cari-model" className="label">Cari model</label>
-      <input id="cari-model" className="input" placeholder="Misal: hoodie" value={q} onChange={(e) => setQ(e.target.value)} />
+      <h1 className="text-2xl font-black tracking-tight sm:text-3xl">Katalog Produk</h1>
+      <p className="mt-1 text-sm text-slate-600">
+        Produk jadi siap pesan, atau pakaian custom yang kamu desain sendiri dengan preview 3D.
+      </p>
+      <label htmlFor="cari-produk" className="label">Cari produk</label>
+      <input id="cari-produk" className="input" placeholder="Misal: oleh-oleh, hoodie" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-        <button className={`chip ${filter === "semua" ? "chip-active" : ""}`} onClick={() => setFilter("semua")}>Semua</button>
-        {(Object.keys(GARMENT_LABEL) as GarmentType[]).map((g) => (
-          <button key={g} className={`chip ${filter === g ? "chip-active" : ""}`} onClick={() => setFilter(g)}>{GARMENT_LABEL[g]}</button>
+        {([["semua", "Semua"], ["jadi", "Produk Jadi"], ["custom", "Custom 3D"]] as const).map(([v, label]) => (
+          <button key={v} className={`chip ${kind === v ? "chip-active" : ""}`} onClick={() => setKind(v)}>{label}</button>
+        ))}
+        {categories.map((c) => (
+          <button key={c} className={`chip ${category === c ? "chip-active" : ""}`}
+            onClick={() => setCategory(category === c ? "semua" : c)}>{c}</button>
         ))}
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
-        {items.map((p) => (
-          <div key={p.id} className="card min-w-0 p-2.5 sm:p-3">
-            <GarmentPreview garment={p.garment} colorHex="#173f7a" layers={[]} angle={-14} heightClass="h-36 sm:h-52" />
-            <div className="mt-2 flex gap-1">
-              {state.colors.filter((c) => c.active).slice(0, 6).map((c) => (
-                <span key={c.id} title={c.name} className="h-3.5 w-3.5 rounded-full ring-1 ring-slate-300" style={{ background: c.hex }} />
-              ))}
-            </div>
-            <b className="mt-2 block text-sm leading-snug sm:text-base">{p.name}</b>
-            <p className="text-xs text-slate-600 sm:text-sm">{p.material}</p>
-            <p className="hidden text-sm text-slate-600 sm:block">{p.description}</p>
-            <div className="mt-1 text-sm font-black text-brand sm:text-base">mulai {rupiah(p.basePrice)}</div>
-            <Link href="/studio" className="btn-primary mt-3 w-full">Desain Ini</Link>
-          </div>
-        ))}
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+        {items.map((p) => <ProductCard key={p.id} product={p} sold={soldBy.get(p.id) ?? 0} />)}
       </div>
       {!items.length && (
         <div className="card mt-4 text-center">
-          <b>Tidak ada model yang cocok.</b>
-          <p className="mt-1 text-sm text-slate-600">Coba kata kunci lain atau pilih jenis pakaian yang berbeda.</p>
+          <b>Tidak ada produk yang cocok.</b>
+          <p className="mt-1 text-sm text-slate-600">Coba kata kunci atau filter lain.</p>
         </div>
       )}
     </BuyerChrome>
