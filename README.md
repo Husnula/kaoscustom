@@ -51,7 +51,9 @@ Langkah lengkap ada di [`docs/SUPABASE_SETUP.md`](docs/SUPABASE_SETUP.md). Ringk
 2. Jalankan `supabase/migrations/202612160001_init.sql` lalu `supabase/seed.sql`
    (SQL Editor atau Supabase CLI).
 3. Storage buckets dibuat oleh migrasi (`assets-3d`, `templates`, `store-assets` publik;
-   `design-uploads`, `snapshots`, `print-files` privat).
+   `design-uploads`, `snapshots`, `print-files` privat). Bucket `product-photos`
+   hanya cadangan foto produk; penyimpanan utama foto adalah Cloudflare R2
+   (lihat [`docs/R2_SETUP.md`](docs/R2_SETUP.md)).
 4. Aktifkan Auth email/password (atau magic link) di dashboard Supabase.
 5. Daftar akun pertama lewat halaman `/login`, lalu jadikan admin:
 
@@ -89,6 +91,12 @@ Panduan langkah demi langkah, termasuk env var dan model 3D:
 Ringkasnya: build command `npm run build`, output directory `out`, lalu isi
 `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` di
 Build environment variables Cloudflare (nilai `NEXT_PUBLIC_*` ditanam saat build).
+
+Foto produk diunggah ke **Cloudflare R2** lewat Pages Function
+`functions/api/upload.ts` (binding `PRODUCT_PHOTOS`, env `R2_PUBLIC_BASE_URL`,
+hanya admin login). Setup sekali jalan: [`docs/R2_SETUP.md`](docs/R2_SETUP.md).
+Bila R2 belum dikonfigurasi, unggahan jatuh ke Supabase Storage
+`product-photos`, terakhir data-URL lokal, dengan pesan status ke admin.
 Tidak ada server dan tidak ada adapter: semua halaman dirender statis, model 3D
 sudah ada di repo, jadi build tidak butuh jaringan.
 
@@ -100,6 +108,7 @@ src/components/     Studio, GarmentPreview (Three.js), Invoice, BuyerChrome
 src/lib/            types, seed, pricing, store (state + Supabase), supabase client
 supabase/           migrations + seed
 scripts/            download-models.mjs
-docs/               SUPABASE_SETUP.md, DEPLOY_CLOUDFLARE.md
+docs/               SUPABASE_SETUP.md, DEPLOY_CLOUDFLARE.md, R2_SETUP.md
+functions/          Pages Functions (unggah foto produk ke R2)
 public/models/      GLB 3D CC0 (di-commit) + README lisensi
 ```

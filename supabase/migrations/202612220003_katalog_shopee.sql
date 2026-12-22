@@ -66,6 +66,8 @@ begin
 end $$;
 
 -- Bucket foto produk: publik untuk baca, user login untuk unggah/ubah/hapus.
+-- Bucket ini sekarang hanya CADANGAN foto produk; utama di Cloudflare R2
+-- (docs/R2_SETUP.md). Migrasi ini tetap perlu di-Run untuk kolom katalog.
 insert into storage.buckets (id, name, public)
 values ('product-photos', 'product-photos', true)
 on conflict (id) do update set public = true;

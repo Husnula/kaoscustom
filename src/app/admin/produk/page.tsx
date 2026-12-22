@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
-import { uploadProductPhoto } from "@/lib/db";
+import { uploadPhoto } from "@/lib/upload-photo";
 import { priceRangeLabel, rupiah, totalStock } from "@/lib/pricing";
 import type { GarmentType, Product, ProductKind, ProductStatus, ProductVariant, VariantAxis } from "@/lib/types";
 import { ALL_SIZES, GARMENT_LABEL, SIZE_CHART_TEMPLATE, productKind, productStatus, uid } from "@/lib/types";
@@ -33,8 +33,15 @@ function combosOf(axes: VariantAxis[]): string[][] {
   ).filter((c) => c.length === axes.length && c.every(Boolean));
 }
 
+const SIZE_NAMES = new Set(["XS", "S", "M", "L", "XL", "XXL", "2XL", "3XL", "4XL", "5XL", "ANAK"]);
+/** Sumbu ukuran tidak butuh foto opsi; kolom fotonya disembunyikan. */
+function isSizeAxis(axis: VariantAxis): boolean {
+  if (/ukuran|size/i.test(axis.name)) return true;
+  return axis.options.length > 0 && axis.options.every((o) => SIZE_NAMES.has(o.name.trim().toUpperCase()));
+}
+
 export default function AdminProduk() {
-  const { state, saveProduct, toggleProduct, deleteProduct, toast, demoMode } = useStore();
+  const { state, saveProduct, toggleProduct, deleteProduct, toast } = useStore();
   const [form, setForm] = useState<Product | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const [bulkPrice, setBulkPrice] = useState("");
@@ -57,22 +64,37 @@ export default function AdminProduk() {
     setForm({ ...src, variantAxes: nextAxes, variants });
   };
 
+  const [uploading, setUploading] = useState<string | null>(null);
+
   const onPhotoFile = async (file: File) => {
     if (!form) return;
-    if (file.size > 3_000_000) return toast("Foto maksimal 3 MB.");
-    if (!demoMode) {
-      try {
-        const url = await uploadProductPhoto(file);
-        set({ photos: [...(form.photos ?? []), url] });
-        toast("Foto terunggah ke Supabase Storage.");
-        return;
-      } catch {
-        toast("Bucket product-photos belum siap, foto disimpan lokal di perangkat ini.");
-      }
+    setUploading("galeri");
+    try {
+      const { url, label } = await uploadPhoto(file);
+      set({ photos: [...(form.photos ?? []), url] });
+      toast(label);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Unggah foto gagal.");
+    } finally {
+      setUploading(null);
     }
-    const reader = new FileReader();
-    reader.onload = () => set({ photos: [...(form.photos ?? []), String(reader.result)] });
-    reader.readAsDataURL(file);
+  };
+
+  const onOptionPhoto = async (ai: number, oi: number, file: File) => {
+    setUploading(`${ai}-${oi}`);
+    try {
+      const { url, label } = await uploadPhoto(file);
+      setForm((f) => f ? {
+        ...f,
+        variantAxes: (f.variantAxes ?? []).map((a, x) => x === ai
+          ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: url } : o) } : a),
+      } : f);
+      toast(label);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Unggah foto gagal.");
+    } finally {
+      setUploading(null);
+    }
   };
 
   const save = async () => {
@@ -141,7 +163,7 @@ export default function AdminProduk() {
 
           <section>
             <h3 className="font-black text-brand">2. Foto Produk</h3>
-            <p className="text-sm text-slate-600">Foto pertama jadi sampul. Unggah ke Supabase Storage bucket product-photos, atau tempel URL gambar.</p>
+            <p className="text-sm text-slate-600">Foto pertama jadi sampul. Klik Unggah Foto (tersimpan di Cloudflare R2), atau tempel URL gambar sebagai cadangan.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {(form.photos ?? []).map((src, i) => (
                 <div key={i} className="relative">
@@ -159,7 +181,7 @@ export default function AdminProduk() {
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <label className="btn-ghost cursor-pointer">
-                Unggah Foto
+                {uploading === "galeri" ? "Mengunggah…" : "Unggah Foto"}
                 <input type="file" accept="image/*" className="hidden"
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) void onPhotoFile(f); e.target.value = ""; }} />
               </label>
@@ -216,9 +238,27 @@ export default function AdminProduk() {
                       <input className="input max-w-44" value={opt.name} aria-label="Nama opsi"
                         onChange={(e) => regenerate(axes.map((a, x) => x === ai
                           ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, name: e.target.value } : o) } : a))} />
-                      <input className="input min-w-44 flex-1" placeholder="URL foto opsi (opsional)" value={opt.photo ?? ""}
-                        onChange={(e) => set({ variantAxes: axes.map((a, x) => x === ai
-                          ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: e.target.value || undefined } : o) } : a) })} />
+                      {!isSizeAxis(axis) && (
+                        <>
+                          <label className="chip cursor-pointer">
+                            {uploading === `${ai}-${oi}` ? "Mengunggah…" : opt.photo ? "Ganti Foto" : "Unggah Foto"}
+                            <input type="file" accept="image/*" className="hidden"
+                              onChange={(e) => { const f = e.target.files?.[0]; if (f) void onOptionPhoto(ai, oi, f); e.target.value = ""; }} />
+                          </label>
+                          {opt.photo && (
+                            <button className="chip !text-red-600" onClick={() => set({ variantAxes: axes.map((a, x) => x === ai
+                              ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: undefined } : o) } : a) })}>
+                              Hapus Foto
+                            </button>
+                          )}
+                          <details className="min-w-40 flex-1">
+                            <summary className="cursor-pointer text-xs text-slate-500">atau tempel URL foto</summary>
+                            <input className="input mt-1" placeholder="https://… URL foto opsi (cadangan)" value={opt.photo?.startsWith("http") ? opt.photo : ""}
+                              onChange={(e) => set({ variantAxes: axes.map((a, x) => x === ai
+                                ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: e.target.value || undefined } : o) } : a) })} />
+                          </details>
+                        </>
+                      )}
                       <button className="chip !text-red-600" onClick={() => regenerate(axes.map((a, x) =>
                         x === ai ? { ...a, options: a.options.filter((_, y) => y !== oi) } : a))}>×</button>
                     </div>
