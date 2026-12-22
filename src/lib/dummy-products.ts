@@ -1,6 +1,6 @@
 import type { Product } from "./types";
 import { SIZE_CHART_TEMPLATE } from "./types";
-import { artById } from "./template-art";
+import { DUMMY_PHOTOS } from "./dummy-photos";
 
 /**
  * Sepuluh kaos jadi dummy/contoh yang ditanam di kode supaya katalog
@@ -16,37 +16,6 @@ const SIZE_ADD: Record<string, number> = {
   Anak: -10000, S: 0, M: 0, L: 6000, XL: 10000, XXL: 16000,
   "3XL": 20000, "4XL": 23000, "5XL": 26000,
 };
-
-/** Artwork khusus Yogyakarta (Tugu + lettering), gaya sama galeri template. */
-const JOGJA_ART = `<defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset="1" stop-color="#f2a81d"/></linearGradient></defs>
-<circle cx="300" cy="215" r="150" fill="#ffd166" stroke="#16233a" stroke-width="9"/>
-<path d="M300 78 L330 205 L342 330 L258 330 L270 205 Z" fill="#fff7e6" stroke="#16233a" stroke-width="9" stroke-linejoin="round"/>
-<path d="M258 330 L342 330 L368 392 L232 392 Z" fill="url(#gold)" stroke="#16233a" stroke-width="9" stroke-linejoin="round"/>
-<path d="M300 78 L300 330 M270 205 L330 205" stroke="#b08968" stroke-width="6"/>
-<polygon points="150,120 157,140 178,142 162,155 167,176 150,163 133,176 138,155 122,142 143,140" fill="#ef476f" stroke="#16233a" stroke-width="5" stroke-linejoin="round"/>
-<polygon points="452,105 458,122 476,124 462,135 466,153 452,142 438,153 442,135 428,124 446,122" fill="#38e1c6" stroke="#16233a" stroke-width="5" stroke-linejoin="round"/>
-<text x="300" y="478" text-anchor="middle" font-family="'Arial Black',Arial,Helvetica,sans-serif" font-weight="900" font-size="58" letter-spacing="3" fill="#ffffff" stroke="#16233a" stroke-width="11" paint-order="stroke" stroke-linejoin="round">YOGYAKARTA</text>
-<rect x="155" y="500" width="290" height="46" rx="23" fill="#ef476f" stroke="#16233a" stroke-width="6"/>
-<text x="300" y="532" text-anchor="middle" font-family="'Arial Black',Arial,Helvetica,sans-serif" font-weight="900" font-size="25" letter-spacing="4" fill="#ffffff">ISTIMEWA</text>`;
-
-const artInner = (artId: string): string => {
-  if (artId === "jogja") return JOGJA_ART;
-  const svg = artById(artId)?.svg ?? "";
-  return svg.replace(/^<svg[^>]*>/, "").replace(/<\/svg>$/, "");
-};
-
-/** Sampul katalog: kaos berwarna dengan artwork di dada, bukan kotak kosong. */
-function coverUri(artId: string, shirt: string, bg: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">
-<rect width="800" height="800" fill="${bg}"/>
-<circle cx="400" cy="400" r="320" fill="#ffffff" opacity="0.45"/>
-<path d="M285 140 L175 185 L95 330 L200 378 L200 665 Q400 695 600 665 L600 378 L705 330 L625 185 L515 140 Q400 220 285 140 Z" fill="${shirt}" stroke="#16233a" stroke-width="10" stroke-linejoin="round"/>
-<path d="M285 140 Q400 220 515 140 Q400 185 285 140 Z" fill="#16233a" opacity="0.22"/>
-<path d="M200 378 L200 665 M600 378 L600 665 M128 300 L212 340 M672 300 L588 340" fill="none" stroke="#16233a" stroke-width="6" opacity="0.28"/>
-<svg x="248" y="262" width="304" height="304" viewBox="0 0 600 600">${artInner(artId)}</svg>
-</svg>`;
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
-}
 
 interface DummyCfg {
   slug: string; name: string; category: string; motif: string;
@@ -172,7 +141,7 @@ const CFG: DummyCfg[] = [
 ];
 
 function buildDummy(cfg: DummyCfg): Product {
-  const photos = cfg.designs.map((d) => coverUri(d.art, d.shirt, d.bg));
+  const photos = cfg.designs.map((_, i) => DUMMY_PHOTOS[`${cfg.slug}-${i}`]);
   return {
     id: `dummy-${cfg.slug}`, name: cfg.name, garment: "kaos_pendek",
     material: "Katun combed 30s", kind: "jadi", category: cfg.category,
