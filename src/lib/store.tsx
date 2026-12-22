@@ -8,6 +8,7 @@ import { getSupabase, supabaseConfigured } from "./supabase";
 import { tierDiscountOf } from "./pricing";
 import * as db from "./db";
 import { normalizePhotoUrl, normalizeProductPhotos } from "./photo-url";
+import { isDummyProduct, mergeDummyProducts } from "./dummy-products";
 
 export interface StoreState {
   products: Product[]; colors: ColorPreset[]; templates: DesignTemplate[];
@@ -17,7 +18,7 @@ export interface StoreState {
 }
 
 const initial: StoreState = {
-  products: seedProducts, colors: seedColors, templates: seedTemplates,
+  products: mergeDummyProducts(seedProducts), colors: seedColors, templates: seedTemplates,
   settings: seedSettings, vouchers: seedVouchers, cart: [], orders: seedOrders,
   stock: {}, invoiceSeq: 3, orderSeq: 123,
 };
@@ -35,6 +36,12 @@ const PRODUCTS_KEY = "kaoscustom-products-v1";
  *  katalog Supabase belum di-Run sehingga foto/variasi tidak bisa disimpan
  *  ke server. Bertahan sesudah refresh; bukan pengganti migrasi. */
 const PRODUCTS_BACKUP_KEY = "kaoscustom-products-backup-v1";
+/** Dummy yang dihapus/diarsipkan admin di perangkat ini tidak dimunculkan lagi. */
+const DUMMY_HIDDEN_KEY = "kaoscustom-dummy-hidden-v1";
+const loadHiddenDummy = () => readArray<string>(DUMMY_HIDDEN_KEY);
+function hideDummy(id: string) {
+  writeArray(DUMMY_HIDDEN_KEY, [...new Set([...loadHiddenDummy(), id])]);
+}
 function loadProductBackup(): Product[] {
   return readArray<Product>(PRODUCTS_BACKUP_KEY).map((p) => normalizeProductPhotos(p));
 }
@@ -66,7 +73,7 @@ function loadLocalProducts(): Product[] {
   for (const seed of seedProducts) {
     if (!merged.some((p) => p.id === seed.id)) merged.push(seed);
   }
-  return merged;
+  return mergeDummyProducts(merged, loadHiddenDummy());
 }
 const TEMPLATES_KEY_V2 = "kaoscustom-templates-v2";
 /** Migrasi template lama (emoji) ke galeri artwork: template bawaan lama
@@ -210,7 +217,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCatalogMigrationMissing(snapshot.catalogMigrationMissing);
       setState((s) => ({
         ...s,
-        products: snapshot.catalogMigrationMissing ? mergeProductBackup(snapshot.products) : snapshot.products,
+        products: mergeDummyProducts(snapshot.catalogMigrationMissing ? mergeProductBackup(snapshot.products) : snapshot.products, loadHiddenDummy()),
         colors: snapshot.colors,
         vouchers: snapshot.vouchers,
         settings: snapshot.settings ?? s.settings,
@@ -559,6 +566,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const toggleProduct = useCallback(async (product: Product) => {
     const next = !product.active;
+    if (isDummyProduct(product) && !next) hideDummy(product.id);
     setState((s) => ({ ...s, products: s.products.map((p) => (p.id === product.id ? { ...p, active: next, status: next ? "aktif" as const : "arsip" as const } : p)) }));
     if (!supabaseConfigured) return;
     try {
@@ -570,6 +578,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   const deleteProduct = useCallback(async (id: string) => {
+    if (id.startsWith("dummy-")) {
+      hideDummy(id);
+      if (supabaseConfigured) { try { await db.deleteProduct(id); } catch { /* dummy seed kode: cukup disembunyikan */ } }
+      setState((s) => ({ ...s, products: s.products.filter((p) => p.id !== id) }));
+      toast("Produk dummy dihapus dari perangkat ini.");
+      return;
+    }
     if (supabaseConfigured) {
       try {
         await db.deleteProduct(id);

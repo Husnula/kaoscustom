@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { normalizePhotoUrl } from "@/lib/photo-url";
+import { isDummyProduct } from "@/lib/dummy-products";
 import { priceRangeLabel, rupiah, totalStock } from "@/lib/pricing";
 import type { GarmentType, Product, ProductKind, ProductStatus, ProductVariant, VariantAxis } from "@/lib/types";
 import { ALL_SIZES, GARMENT_LABEL, SIZE_CHART_TEMPLATE, productKind, productStatus, uid } from "@/lib/types";
@@ -370,6 +371,7 @@ export default function AdminProduk() {
                     <b className="min-w-0 break-words">{p.name}</b>
                     <span className="badge">{productKind(p) === "jadi" ? "Produk Jadi" : "Custom"}</span>
                     <span className="badge">{GARMENT_LABEL[p.garment]}</span>
+                    {isDummyProduct(p) && <span className="badge !bg-amber-100 !text-amber-800">Dummy / Contoh</span>}
                   </div>
                   <div className="text-sm text-slate-500">{p.category ?? "-"} · {p.material}</div>
                   <div className="font-black text-brand">{priceRangeLabel(p)}</div>
