@@ -112,6 +112,7 @@ export async function onRequestPost(context: { request: Request; env: Env }): Pr
     },
   });
 
-  const url = `${env.R2_PUBLIC_BASE_URL.replace(/\/$/, "")}/${key}`;
+  const base = env.R2_PUBLIC_BASE_URL.trim().replace(/\/$/, "");
+  const url = `${/^https?:\/\//i.test(base) ? base : `https://${base}`}/${key}`;
   return json({ url, key, via: "r2" });
 }
