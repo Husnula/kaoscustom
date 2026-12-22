@@ -30,6 +30,8 @@ const PATHS: Record<string, React.ReactNode> = {
   menu: (<><line x1="4" x2="20" y1="6" y2="6" /><line x1="4" x2="20" y1="12" y2="12" /><line x1="4" x2="20" y1="18" y2="18" /></>),
   info: (<><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>),
   x: (<><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>),
+  message: (<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />),
+  send: (<><path d="m22 2-7 20-4-9-9-4Z" /><path d="M22 2 11 13" /></>),
 };
 
 export type IconName = keyof typeof PATHS;

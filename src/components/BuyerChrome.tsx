@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useStore } from "@/lib/store";
 import Icon, { type IconName } from "./Icon";
+import ChatWidget from "./ChatWidget";
 
 const NAV: [string, string, IconName][] = [
   ["/", "Beranda", "home"], ["/katalog", "Katalog", "grid"], ["/studio", "Studio", "pen"],
@@ -73,6 +74,7 @@ export default function BuyerChrome({ children }: { children: React.ReactNode })
           );
         })}
       </nav>
+      <ChatWidget />
     </div>
   );
 }
