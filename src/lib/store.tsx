@@ -7,6 +7,7 @@ import { seedColors, seedOrders, seedProducts, seedSettings, seedTemplates, seed
 import { getSupabase, supabaseConfigured } from "./supabase";
 import { tierDiscountOf } from "./pricing";
 import * as db from "./db";
+import { normalizePhotoUrl, normalizeProductPhotos } from "./photo-url";
 
 export interface StoreState {
   products: Product[]; colors: ColorPreset[]; templates: DesignTemplate[];
@@ -30,12 +31,33 @@ const ORDERS_KEY = "kaoscustom-orders-v2";
 /** Template desain belum dipindah ke Supabase, jadi disimpan di perangkat ini. */
 const TEMPLATES_KEY = "kaoscustom-templates-v3";
 const PRODUCTS_KEY = "kaoscustom-products-v1";
+/** Cadangan produk lengkap di perangkat ini, dipakai hanya bila migrasi
+ *  katalog Supabase belum di-Run sehingga foto/variasi tidak bisa disimpan
+ *  ke server. Bertahan sesudah refresh; bukan pengganti migrasi. */
+const PRODUCTS_BACKUP_KEY = "kaoscustom-products-backup-v1";
+function loadProductBackup(): Product[] {
+  return readArray<Product>(PRODUCTS_BACKUP_KEY).map((p) => normalizeProductPhotos(p));
+}
+function saveProductBackup(product: Product) {
+  const rest = loadProductBackup().filter((p) => p.id !== product.id);
+  writeArray(PRODUCTS_BACKUP_KEY, [...rest, normalizeProductPhotos(product)]);
+}
+/** Gabung cadangan lokal di atas data server (per id) agar foto/variasi
+ *  yang belum bisa ke Supabase tidak hilang saat refresh. */
+function mergeProductBackup(server: Product[]): Product[] {
+  const backup = loadProductBackup();
+  if (!backup.length) return server;
+  const byId = new Map(backup.map((p) => [p.id, p]));
+  const merged = server.map((p) => byId.get(p.id) ?? p);
+  const serverIds = new Set(server.map((p) => p.id));
+  return [...merged, ...backup.filter((p) => !serverIds.has(p.id))];
+}
 /** Produk demo tersimpan di perangkat; data lama dilengkapi field katalog baru
  *  dan contoh produk jadi ditambahkan bila belum ada. */
 function loadLocalProducts(): Product[] {
   const saved = readArray<Product>(PRODUCTS_KEY);
   const base = saved.length ? saved : seedProducts;
-  const merged: Product[] = base.map((p) => ({
+  const merged: Product[] = base.map((p) => normalizeProductPhotos({
     ...p, kind: p.kind ?? "custom" as const,
     status: p.status ?? (p.active ? "aktif" as const : "arsip" as const),
     photos: p.photos ?? [], specs: p.specs ?? {},
@@ -95,6 +117,9 @@ interface StoreCtx {
   dataReady: boolean;
   /** Pesan kegagalan baca/tulis Supabase terakhir, untuk ditampilkan di panel admin. */
   syncError: string;
+  /** true bila migrasi katalog Supabase belum di-Run: foto/variasi produk
+   *  hanya tersimpan sebagai cadangan di perangkat ini. */
+  catalogMigrationMissing: boolean;
   session: Session | null;
   isAdmin: boolean;
   userEmail: string;
@@ -134,6 +159,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toastMsg, setToastMsg] = useState("");
   const [dataReady, setDataReady] = useState(false);
   const [syncError, setSyncError] = useState("");
+  const [catalogMigrationMissing, setCatalogMigrationMissing] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const localOrders = useRef<Order[]>([]);
@@ -181,9 +207,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loadStoreData = useCallback(async () => {
     try {
       const snapshot = await db.loadStore();
+      setCatalogMigrationMissing(snapshot.catalogMigrationMissing);
       setState((s) => ({
         ...s,
-        products: snapshot.products,
+        products: snapshot.catalogMigrationMissing ? mergeProductBackup(snapshot.products) : snapshot.products,
         colors: snapshot.colors,
         vouchers: snapshot.vouchers,
         settings: snapshot.settings ?? s.settings,
@@ -280,7 +307,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [state.templates, dataReady]);
 
   const addToCart = useCallback((item: CartItem) => {
-    setState((s) => ({ ...s, cart: [...s.cart, item] }));
+    const normalized = item.photo ? { ...item, photo: normalizePhotoUrl(item.photo) } : item;
+    setState((s) => ({ ...s, cart: [...s.cart, normalized] }));
   }, []);
   const removeCart = useCallback((id: string) => {
     setState((s) => ({ ...s, cart: s.cart.filter((i) => i.id !== id) }));
@@ -498,7 +526,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const saveProduct = useCallback(async (raw: Product): Promise<boolean> => {
     const status = raw.status ?? (raw.active ? "aktif" : "arsip");
-    const product: Product = { ...raw, status, active: status === "aktif" };
+    const product: Product = normalizeProductPhotos({ ...raw, status, active: status === "aktif" });
     if (!supabaseConfigured) {
       setState((s) => ({
         ...s,
@@ -510,14 +538,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return true;
     }
     try {
-      const saved = await db.saveProduct(product);
+      const { product: saved, catalogColumnsMissing } = await db.saveProduct(product);
+      setCatalogMigrationMissing(catalogColumnsMissing);
+      if (catalogColumnsMissing) saveProductBackup(saved);
       setState((s) => ({
         ...s,
         products: s.products.some((p) => p.id === product.id)
           ? s.products.map((p) => (p.id === product.id ? saved : p))
           : [...s.products, saved],
       }));
-      toast("Produk tersimpan di Supabase.");
+      toast(catalogColumnsMissing
+        ? "Migrasi katalog belum di-Run: foto & variasi baru tersimpan cadangan di perangkat ini, belum permanen di Supabase."
+        : "Produk tersimpan di Supabase.");
       return true;
     } catch (e) {
       toast(`Gagal menyimpan produk: ${db.errorText(e)}`);
@@ -569,14 +601,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [loadUserData, toast]);
 
   const value = useMemo<StoreCtx>(() => ({
-    state, demoMode, dataReady, syncError,
+    state, demoMode, dataReady, syncError, catalogMigrationMissing,
     session, isAdmin, userEmail: session?.user.email ?? "",
     set, addToCart, removeCart, clearCart, createOrder, updateOrder,
     saveSettings, saveVoucher, setVoucherActive, deleteVoucher, lookupVoucher,
     addColor, removeColor, setStock, saveProduct, toggleProduct, deleteProduct,
     refresh, signOut, toast, toastMsg,
   }), [
-    state, demoMode, dataReady, syncError, session, isAdmin,
+    state, demoMode, dataReady, syncError, catalogMigrationMissing, session, isAdmin,
     set, addToCart, removeCart, clearCart, createOrder, updateOrder,
     saveSettings, saveVoucher, setVoucherActive, deleteVoucher, lookupVoucher,
     addColor, removeColor, setStock, saveProduct, toggleProduct, deleteProduct,

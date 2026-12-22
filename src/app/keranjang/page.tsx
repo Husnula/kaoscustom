@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store";
 import { errorText } from "@/lib/db";
 import { cartTotals, layerSummary, rupiah, sizeSummary } from "@/lib/pricing";
 import { GARMENT_LABEL } from "@/lib/types";
+import { normalizePhotoUrl } from "@/lib/photo-url";
 
 export default function Keranjang() {
   const { state, removeCart, clearCart, createOrder, lookupVoucher, toast } = useStore();
@@ -83,7 +84,7 @@ export default function Keranjang() {
           <div key={i.id} className="card flex items-start gap-3">
             {i.photo ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={i.photo} alt="" className="h-16 w-16 shrink-0 rounded-2xl bg-slate-50 object-contain ring-1 ring-slate-200" />
+              <img src={normalizePhotoUrl(i.photo)} alt="" className="h-16 w-16 shrink-0 rounded-2xl bg-slate-50 object-contain ring-1 ring-slate-200" />
             ) : (
               <span aria-hidden className="h-16 w-16 shrink-0 rounded-2xl ring-1 ring-slate-200" style={{ background: i.colorHex }} />
             )}

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "@/lib/store";
 import { uploadPhoto } from "@/lib/upload-photo";
+import { normalizePhotoUrl } from "@/lib/photo-url";
 import { priceRangeLabel, rupiah, totalStock } from "@/lib/pricing";
 import type { GarmentType, Product, ProductKind, ProductStatus, ProductVariant, VariantAxis } from "@/lib/types";
 import { ALL_SIZES, GARMENT_LABEL, SIZE_CHART_TEMPLATE, productKind, productStatus, uid } from "@/lib/types";
@@ -41,7 +42,7 @@ function isSizeAxis(axis: VariantAxis): boolean {
 }
 
 export default function AdminProduk() {
-  const { state, saveProduct, toggleProduct, deleteProduct, toast } = useStore();
+  const { state, saveProduct, toggleProduct, deleteProduct, toast, catalogMigrationMissing } = useStore();
   const [form, setForm] = useState<Product | null>(null);
   const [photoUrl, setPhotoUrl] = useState("");
   const [bulkPrice, setBulkPrice] = useState("");
@@ -72,7 +73,7 @@ export default function AdminProduk() {
     try {
       const { url, label } = await uploadPhoto(file);
       set({ photos: [...(form.photos ?? []), url] });
-      toast(label);
+      toast(`${label} Klik Simpan Produk agar permanen.`);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Unggah foto gagal.");
     } finally {
@@ -89,7 +90,7 @@ export default function AdminProduk() {
         variantAxes: (f.variantAxes ?? []).map((a, x) => x === ai
           ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: url } : o) } : a),
       } : f);
-      toast(label);
+      toast(`${label} Klik Simpan Produk agar permanen.`);
     } catch (e) {
       toast(e instanceof Error ? e.message : "Unggah foto gagal.");
     } finally {
@@ -123,6 +124,16 @@ export default function AdminProduk() {
       <p className="mt-1 text-sm text-slate-600">
         Dua jenis: <b>Produk Jadi</b> desain tetap ala marketplace, <b>Produk Custom</b> didesain buyer di Studio 3D.
       </p>
+
+      {catalogMigrationMissing && (
+        <div role="alert" className="mt-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <b>Migrasi katalog belum di-Run di Supabase.</b> Foto, variasi, dan spesifikasi produk
+          belum bisa disimpan permanen ke server; sementara tersimpan sebagai cadangan di perangkat
+          ini saja dan tidak terlihat dari perangkat lain. Run file
+          {" "}<code>supabase/migrations/202612220003_katalog_shopee.sql</code> di Supabase SQL Editor,
+          lalu simpan ulang produknya.
+        </div>
+      )}
 
       {form && (
         <div className="card mt-4 grid gap-6">
@@ -163,12 +174,12 @@ export default function AdminProduk() {
 
           <section>
             <h3 className="font-black text-brand">2. Foto Produk</h3>
-            <p className="text-sm text-slate-600">Foto pertama jadi sampul. Klik Unggah Foto (tersimpan di Cloudflare R2), atau tempel URL gambar sebagai cadangan.</p>
+            <p className="text-sm text-slate-600">Foto pertama jadi sampul. Klik Unggah Foto (tersimpan di Cloudflare R2), atau tempel URL gambar sebagai cadangan. Foto baru permanen sesudah klik Simpan Produk di bawah.</p>
             <div className="mt-2 flex flex-wrap gap-2">
               {(form.photos ?? []).map((src, i) => (
                 <div key={i} className="relative">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="" className="h-20 w-20 rounded-xl border border-slate-200 bg-slate-50 object-contain" />
+                  <img src={normalizePhotoUrl(src)} alt="" className="h-20 w-20 rounded-xl border border-slate-200 bg-slate-50 object-contain" />
                   {i === 0 && <span className="badge absolute left-1 top-1 !px-1.5">Sampul</span>}
                   <div className="mt-1 flex gap-1">
                     <button className="chip !min-h-8 !px-2 text-xs" disabled={i === 0}
@@ -189,7 +200,7 @@ export default function AdminProduk() {
                 onChange={(e) => setPhotoUrl(e.target.value)} />
               <button className="btn-ghost" onClick={() => {
                 if (!photoUrl.trim()) return;
-                set({ photos: [...(form.photos ?? []), photoUrl.trim()] }); setPhotoUrl("");
+                set({ photos: [...(form.photos ?? []), normalizePhotoUrl(photoUrl)] }); setPhotoUrl("");
               }}>Tambah URL</button>
             </div>
           </section>
@@ -233,7 +244,7 @@ export default function AdminProduk() {
                     <div key={oi} className="flex flex-wrap items-center gap-2">
                       {opt.photo && (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={opt.photo} alt="" className="h-9 w-9 rounded-lg bg-slate-50 object-contain" />
+                        <img src={normalizePhotoUrl(opt.photo)} alt="" className="h-9 w-9 rounded-lg bg-slate-50 object-contain" />
                       )}
                       <input className="input max-w-44" value={opt.name} aria-label="Nama opsi"
                         onChange={(e) => regenerate(axes.map((a, x) => x === ai
@@ -255,7 +266,7 @@ export default function AdminProduk() {
                             <summary className="cursor-pointer text-xs text-slate-500">atau tempel URL foto</summary>
                             <input className="input mt-1" placeholder="https://… URL foto opsi (cadangan)" value={opt.photo?.startsWith("http") ? opt.photo : ""}
                               onChange={(e) => set({ variantAxes: axes.map((a, x) => x === ai
-                                ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: e.target.value || undefined } : o) } : a) })} />
+                                ? { ...a, options: a.options.map((o, y) => y === oi ? { ...o, photo: e.target.value ? normalizePhotoUrl(e.target.value) : undefined } : o) } : a) })} />
                           </details>
                         </>
                       )}
@@ -349,7 +360,7 @@ export default function AdminProduk() {
             <div key={p.id} className="card flex flex-wrap items-center gap-3">
               {p.photos?.[0] ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.photos[0]} alt="" className="h-14 w-14 shrink-0 rounded-2xl bg-slate-50 object-contain" />
+                <img src={normalizePhotoUrl(p.photos[0])} alt="" className="h-14 w-14 shrink-0 rounded-2xl bg-slate-50 object-contain" />
               ) : (
                 <span aria-hidden className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-brand-soft text-sm font-black text-brand">KC</span>
               )}

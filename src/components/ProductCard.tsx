@@ -3,11 +3,12 @@ import Link from "next/link";
 import GarmentPreview from "./GarmentPreview";
 import { discountPercent, priceRangeLabel, rupiah } from "@/lib/pricing";
 import { productKind, type Product } from "@/lib/types";
+import { normalizePhotoUrl } from "@/lib/photo-url";
 
 export default function ProductCard({ product, sold }: { product: Product; sold: number }) {
   const kind = productKind(product);
   const disc = discountPercent(product);
-  const photo = product.photos?.[0];
+  const photo = normalizePhotoUrl(product.photos?.[0]);
   return (
     <Link href={`/produk?id=${encodeURIComponent(product.id)}`}
       className="card min-w-0 p-2.5 transition hover:border-brand/40 hover:shadow-card sm:p-3">

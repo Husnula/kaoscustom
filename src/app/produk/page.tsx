@@ -8,6 +8,7 @@ import ProductCard from "@/components/ProductCard";
 import { useStore } from "@/lib/store";
 import { discountPercent, priceRange, priceRangeLabel, rupiah } from "@/lib/pricing";
 import { GARMENT_LABEL, isProductVisible, productKind, uid } from "@/lib/types";
+import { normalizePhotoUrl } from "@/lib/photo-url";
 
 function Detail() {
   const params = useSearchParams();
@@ -42,7 +43,7 @@ function Detail() {
   const stock = variant ? variant.stock : null;
   const outOfStock = stock != null && stock <= 0;
   const disc = discountPercent(product);
-  const photos = product.photos ?? [];
+  const photos = (product.photos ?? []).map(normalizePhotoUrl).filter(Boolean);
   const activePhoto = photos[Math.min(photoIdx, Math.max(0, photos.length - 1))];
   const related = state.products.filter((p) => p.id !== product.id && isProductVisible(p)
     && (p.category === product.category || productKind(p) === kind)).slice(0, 4);
@@ -139,13 +140,13 @@ function Detail() {
                     onClick={() => {
                       const next = [...combo]; next[ai] = opt.name; setSelected(next);
                       if (opt.photo) {
-                        const idx = photos.indexOf(opt.photo);
+                        const idx = photos.indexOf(normalizePhotoUrl(opt.photo));
                         if (idx >= 0) setPhotoIdx(idx);
                       }
                     }}>
                     {opt.photo && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={opt.photo} alt="" className="h-7 w-7 rounded-md bg-white object-contain" />
+                      <img src={normalizePhotoUrl(opt.photo)} alt="" className="h-7 w-7 rounded-md bg-white object-contain" />
                     )}
                     {opt.name}
                   </button>

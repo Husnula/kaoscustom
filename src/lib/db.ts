@@ -1,6 +1,7 @@
 import { getSupabase } from "./supabase";
 import type { CartItem, ColorPreset, GarmentType, Order, OrderStatus, Product, Settings, Size, Voucher } from "./types";
 import { uid } from "./types";
+import { normalizeProductPhotos } from "./photo-url";
 
 /**
  * Semua akses Supabase untuk data toko: pengaturan, voucher, warna, stok,
@@ -185,7 +186,7 @@ export async function lookupVoucher(code: string): Promise<VoucherLookupResult |
 export function productFromRow(row: Record<string, unknown>): Product {
   const aktif = row.aktif !== false;
   const status = str(row.status) as Product["status"];
-  return {
+  return normalizeProductPhotos({
     id: str(row.id),
     name: str(row.nama),
     garment: str(row.garment_type, "kaos_pendek") as GarmentType,
@@ -205,13 +206,20 @@ export function productFromRow(row: Record<string, unknown>): Product {
     compareAtPrice: row.harga_coret == null ? undefined : num(row.harga_coret),
     variantAxes: Array.isArray(row.sumbu_variasi) ? (row.sumbu_variasi as Product["variantAxes"]) : [],
     variants: Array.isArray(row.variasi) ? (row.variasi as Product["variants"]) : [],
-  };
+  });
 }
+
+/** true bila kolom katalog baru (foto/variasi/…) belum ada: migrasi
+ *  202612220003_katalog_shopee.sql belum di-Run user di Supabase. */
+let catalogColumnsMissing = false;
+export const isCatalogMigrationMissing = () => catalogColumnsMissing;
 
 export async function loadProducts(): Promise<Product[]> {
   const sb = client();
   const { data, error } = await sb.from("products").select("*").order("urutan").order("nama");
   if (error) fail(error, "Gagal membaca katalog produk.");
+  const rawRows = (data ?? []) as Record<string, unknown>[];
+  catalogColumnsMissing = rawRows.length > 0 && !("foto" in rawRows[0]);
   const rows = ((data ?? []) as Record<string, unknown>[]).map(productFromRow);
   // Sebelum migrasi katalog dijalankan, produk jadi contoh tetap tampil dari seed lokal.
   const { seedReadyProduct } = await import("./seed");
@@ -221,7 +229,16 @@ export async function loadProducts(): Promise<Product[]> {
   return rows;
 }
 
-export async function saveProduct(p: Product): Promise<Product> {
+export interface SaveProductResult {
+  product: Product;
+  /** true bila hanya kolom lama yang tersimpan karena migrasi katalog
+   *  belum di-Run; foto/variasi TIDAK ikut ke Supabase. Pemanggil wajib
+   *  memperingatkan admin dan menyimpan cadangan lokal, jangan diam. */
+  catalogColumnsMissing: boolean;
+}
+
+export async function saveProduct(raw: Product): Promise<SaveProductResult> {
+  const p = normalizeProductPhotos(raw);
   const sb = client();
   const status = p.status ?? (p.active ? "aktif" : "arsip");
   const legacy = {
@@ -243,12 +260,17 @@ export async function saveProduct(p: Product): Promise<Product> {
       : sb.from("products").insert(row).select().single();
   let { data, error } = await run(full);
   if (error && /column|schema cache/i.test(error.message ?? "")) {
-    // Migrasi katalog belum dijalankan user: simpan kolom lama saja.
+    // Migrasi katalog belum dijalankan user: kolom lama tersimpan, tetapi
+    // foto/variasi tidak. Laporkan apa adanya lewat catalogColumnsMissing.
     ({ data, error } = await run(legacy));
-    if (!error) return { ...p, id: str((data as Record<string, unknown>).id) };
+    if (!error) {
+      catalogColumnsMissing = true;
+      return { product: { ...p, id: str((data as Record<string, unknown>).id) }, catalogColumnsMissing: true };
+    }
   }
   if (error) fail(error, "Gagal menyimpan produk. Jalankan migrasi katalog Shopee bila kolom baru belum ada.");
-  return productFromRow(data as Record<string, unknown>);
+  catalogColumnsMissing = false;
+  return { product: productFromRow(data as Record<string, unknown>), catalogColumnsMissing: false };
 }
 
 export async function setProductActive(id: string, active: boolean): Promise<void> {
@@ -626,6 +648,7 @@ export async function isAdminUser(userId: string | null): Promise<boolean> {
 // ---------------------------------------------------------------------------
 
 export interface StoreSnapshot {
+  catalogMigrationMissing: boolean;
   products: Product[];
   colors: ColorPreset[];
   vouchers: Voucher[];
@@ -641,5 +664,5 @@ export async function loadStore(): Promise<StoreSnapshot> {
     loadSettings(),
     loadStock(),
   ]);
-  return { products, colors, vouchers, settings, stock };
+  return { catalogMigrationMissing: catalogColumnsMissing, products, colors, vouchers, settings, stock };
 }
